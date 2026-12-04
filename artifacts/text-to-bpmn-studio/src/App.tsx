@@ -25,7 +25,6 @@ type DiagramSnapshot={
   xml:string;
   chatMessages:ChatMessage[];
   isValidated:boolean;
-  isScenarioFinished:boolean;
   sqlSchema:string|null;
 };
 type AuthStatus={
@@ -167,7 +166,6 @@ function StudioApp(){
   const [sqlSchema,setSqlSchema]=useState<string|null>(null);
   const [isCopied,setIsCopied]=useState(false);
   const [aiError,setAiError]=useState('');
-  const [isScenarioFinished,setIsScenarioFinished]=useState(false);
   const [isReplyPending,setIsReplyPending]=useState(false);
   const [isDocumentUploading,setIsDocumentUploading]=useState(false);
   const [isGenerating,setIsGenerating]=useState(false);
@@ -386,7 +384,7 @@ function StudioApp(){
     const task=generatedGraph.nodes.find(n=>n.type==='userTask'||n.type==='serviceTask')?.name||conversationCopy.fallbackTaskName;
     const question=conversationCopy.questions[Math.floor(Math.random()*conversationCopy.questions.length)].replace('{{task}}',task);
     setChatMessages([{sender:'ai',text:question}]);setChatInput('');setIsValidated(false);
-    setIsScenarioFinished(false);setSqlSchema(null);
+    setSqlSchema(null);
   };
 
   const handleGenerate=async()=>{
@@ -459,7 +457,6 @@ function StudioApp(){
       setChatInput('');
       setRollbackSnapshot(null);
       setIsValidated(false);
-      setIsScenarioFinished(false);
       setSqlSchema(null);
       setAiError('');
     }catch(error){
@@ -473,7 +470,7 @@ function StudioApp(){
   const handleReply=async()=>{
     const answer=chatInput.trim();if(!answer||!hasAiMessage||isReplyPending)return;
     const sourceLanguage=detectSourceLanguage(userInput.trim());
-    setChatMessages(v=>[...v,{sender:'user',text:answer}]);setChatInput('');setIsScenarioFinished(false);
+    setChatMessages(v=>[...v,{sender:'user',text:answer}]);setChatInput('');
     setIsReplyPending(true);
     const requestId=++replyRequestId.current;
     setRollbackSnapshot(null);
@@ -488,7 +485,6 @@ function StudioApp(){
         xml:baselineXml,
         chatMessages:chatMessages.map(message=>({...message})),
         isValidated,
-        isScenarioFinished,
         sqlSchema,
       });
       const result=await refine.mutateAsync({data:{
@@ -524,7 +520,6 @@ function StudioApp(){
     replaceDiagramXml(rollbackSnapshot.xml);
     setChatMessages(rollbackSnapshot.chatMessages);
     setIsValidated(rollbackSnapshot.isValidated);
-    setIsScenarioFinished(rollbackSnapshot.isScenarioFinished);
     setSqlSchema(rollbackSnapshot.sqlSchema);
     setChatInput('');
     setIsReplyPending(false);
@@ -533,7 +528,7 @@ function StudioApp(){
   const handleClearText=()=>{
     uploadRequestId.current+=1;
     replyRequestId.current+=1;
-    setUserInput('');setChatMessages([]);setChatInput('');setAiError('');setIsScenarioFinished(false);setIsReplyPending(false);setIsDocumentUploading(false);setRollbackSnapshot(null);
+    setUserInput('');setChatMessages([]);setChatInput('');setAiError('');setIsReplyPending(false);setIsDocumentUploading(false);setRollbackSnapshot(null);
   };
   const canSelectOnDiagram=hasGenerated&&graph.nodes.length>0&&!isReplyPending&&!isDocumentUploading&&!isSelectionPending;
   const closeSelection=()=>{
@@ -583,7 +578,6 @@ function StudioApp(){
         xml:baselineXml,
         chatMessages:chatMessages.map(message=>({...message})),
         isValidated,
-        isScenarioFinished,
         sqlSchema,
       });
       setGraph(updatedGraph);
@@ -598,16 +592,11 @@ function StudioApp(){
       setIsSelectionPending(false);
     }
   };
-  const handleFinish=()=>{
-    replyRequestId.current+=1;
-    const conversationCopy=getUiText(detectSourceLanguage(userInput.trim()));
-    setIsReplyPending(false);setChatMessages(v=>[...v,{sender:'ai',text:conversationCopy.finishedByUser}]);setIsValidated(true);setIsScenarioFinished(true);
-  };
   const handleClearCanvas=()=>{
     uploadRequestId.current+=1;
     replyRequestId.current+=1;
     replaceDiagramXml(MINIMAL_BPMN_XML);setGraph({nodes:[],edges:[]});setHasGenerated(false);setChatMessages([]);
-    setChatInput('');setIsValidated(false);setIsScenarioFinished(false);setSqlSchema(null);setRollbackSnapshot(null);setIsReplyPending(false);setIsDocumentUploading(false);
+    setChatInput('');setIsValidated(false);setSqlSchema(null);setRollbackSnapshot(null);setIsReplyPending(false);setIsDocumentUploading(false);
   };
   const copySql=async()=>{
     if(!sqlSchema)return;
@@ -620,6 +609,7 @@ function StudioApp(){
   };
   const signedInUser=authStatus?.authenticated?authStatus.user:undefined;
   const needsGoogleLoginForGenerate=authStatus?.authenticated===false&&Boolean(userInput.trim());
+  const hasDiagram=graph.nodes.length>0&&Boolean(currentXml.trim());
 
   return <div className="studio">
     <aside className="control-rail" style={{width:asideWidth,flexBasis:asideWidth}} data-testid="panel-controls">
@@ -679,7 +669,6 @@ function StudioApp(){
           <div className="chat-status"><span className={`status-dot ${hasAiMessage?'active':''}`}/><span>{copy.validatorTitle}</span></div>
           <div className="chat-head-actions">
           <button type="button" className={`select-diagram-btn${isSelectionMode||selectedElementIds.length?' active':''}`} onClick={toggleSelectionMode} disabled={!isSelectionMode&&!selectedElementIds.length&&!canSelectOnDiagram} aria-pressed={isSelectionMode||selectedElementIds.length>0} title={copy.selectOnDiagramTitle} data-testid="button-select-on-diagram"><Lasso size={12}/>{copy.selectOnDiagram}</button>
-          <button type="button" className="finish-btn" onClick={handleFinish} disabled={isScenarioFinished||chatMessages.length===0||isDocumentUploading} title={copy.finishScenarioTitle} data-testid="button-finish-scenario">{copy.finishScenario}</button>
           </div>
         </div>
         <div className="messages" data-testid="list-validator-messages">
@@ -739,8 +728,8 @@ function StudioApp(){
           />
         </div>
         <div className="toolbar">
-          <button type="button" className="secondary-btn" disabled={!isValidated} onClick={()=>setSqlSchema(generateSqlSchema(currentXml,language))} title={!isValidated&&hasGenerated?copy.validatorTooltip:undefined} data-testid="button-generate-sql">{copy.databaseButton}</button>
-          <SpecExportButton xml={currentXml} sourceDescription={userInput} disabled={!isValidated} hasDiagram={hasGenerated} language={language}/>
+          <button type="button" className="secondary-btn" disabled={!hasDiagram} onClick={()=>setSqlSchema(generateSqlSchema(currentXml,language))} data-testid="button-generate-sql">{copy.databaseButton}</button>
+          <SpecExportButton xml={currentXml} sourceDescription={userInput} disabled={!hasDiagram} language={language}/>
           {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control" ref={paymentMenuRef}>
             <button
               type="button"

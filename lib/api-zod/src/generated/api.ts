@@ -214,9 +214,15 @@ export const EditBpmnSelectionResponse = zod.object({
 
 
 /**
- * @summary Generate a technical specification from a BPMN graph
+ * @summary Generate a technical specification from the current BPMN diagram
  */
-export const GenerateSpecBody = zod.object({
+
+
+
+export const GenerateSpecBody = zod.union([zod.object({
+  "xml": zod.string().min(1),
+  "sourceDescription": zod.string().optional().describe('Original process description, used to match the specification language.')
+}),zod.object({
   "graph": zod.object({
   "nodes": zod.array(zod.object({
   "id": zod.string(),
@@ -232,7 +238,7 @@ export const GenerateSpecBody = zod.object({
 }))
 }),
   "sourceDescription": zod.string().optional().describe('Original process description, used to match the specification language.')
-})
+}).describe('Legacy graph input retained for API compatibility.')])
 
 export const GenerateSpecResponse = zod.object({
   "spec": zod.string()
