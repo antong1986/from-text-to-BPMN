@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import type { BpmnSelectionOperation } from '@workspace/api-client-react';
 import BpmnModeler from 'bpmn-js/lib/Modeler';
 import { Download } from 'lucide-react';
 import { downloadFile } from '../utils/downloadFile';
 import { embedBpmnXmlInSvg } from '../utils/svgToBpmnXml';
 import { taskChooserPaletteModule } from './taskChooserPalette';
 import { getUiText, translateBpmnUi, type Language } from '../i18n';
+import { applyBpmnSelectionOperations } from '../utils/bpmnSelectionOperations';
 
 type Viewbox = {x:number;y:number;width:number;height:number;scale:number};
 type CanvasApi = {
@@ -43,6 +45,7 @@ export default function BPMNViewer({
   language,
   onXmlChange,
   onRegisterXmlFlush,
+  onRegisterSelectionEditor,
   selectionMode=false,
   highlightedIds=[],
   preserveViewportVersion=-1,
@@ -53,6 +56,7 @@ export default function BPMNViewer({
   language:Language;
   onXmlChange:(xml:string)=>void;
   onRegisterXmlFlush:(flush:(()=>Promise<string>)|null)=>void;
+  onRegisterSelectionEditor?:(editor:((operations:BpmnSelectionOperation[])=>Promise<string>)|null)=>void;
   selectionMode?:boolean;
   highlightedIds?:string[];
   /** Import version whose re-render should keep the current zoom and scroll instead of fitting the viewport. */
@@ -68,6 +72,7 @@ export default function BPMNViewer({
   const languageRef = useRef(language);
   const onXmlChangeRef = useRef(onXmlChange);
   const onRegisterXmlFlushRef = useRef(onRegisterXmlFlush);
+  const onRegisterSelectionEditorRef = useRef(onRegisterSelectionEditor);
   const importing = useRef(false);
   const importRequestId = useRef(0);
   const importPromise = useRef<Promise<void>>(Promise.resolve());
@@ -90,6 +95,7 @@ export default function BPMNViewer({
   languageRef.current=language;
   onXmlChangeRef.current=onXmlChange;
   onRegisterXmlFlushRef.current=onRegisterXmlFlush;
+  onRegisterSelectionEditorRef.current=onRegisterSelectionEditor;
   useEffect(()=>{
     if(!host.current) return;
     const instance = new BpmnModeler({
@@ -115,6 +121,37 @@ export default function BPMNViewer({
       return savedXml;
     };
     onRegisterXmlFlushRef.current(flushXml);
+    const applySelectionEdit=async(operations:BpmnSelectionOperation[])=>{
+      await importPromise.current;
+      if(!operations.length) {
+        const saved=await flushXml();
+        return saved;
+      }
+      let commandCount=0;
+      const trackCommand=()=>{commandCount++;};
+      eventBus.on('commandStack.changed',trackCommand);
+      let result:{xml?:string};
+      try {
+        applyBpmnSelectionOperations(instance,operations);
+        exportRequestId.current++;
+        if(exportTimer.current!==undefined)window.clearTimeout(exportTimer.current);
+        result=await instance.saveXML({format:true});
+        if(!result.xml)throw new Error('Не удалось сохранить изменённую BPMN-диаграмму.');
+      } catch(error) {
+        eventBus.off('commandStack.changed',trackCommand);
+        const commandStack=instance.get('commandStack') as {undo:()=>void};
+        for(let index=0;index<commandCount;index++)commandStack.undo();
+        exportRequestId.current++;
+        if(exportTimer.current!==undefined)window.clearTimeout(exportTimer.current);
+        throw error;
+      }
+      eventBus.off('commandStack.changed',trackCommand);
+      modelerXml.current=result.xml;
+      incomingXml.current=result.xml!;
+      onXmlChangeRef.current(result.xml!);
+      return result.xml!;
+    };
+    onRegisterSelectionEditorRef.current?.(applySelectionEdit);
     const saveManualChanges=()=>{
       if(importing.current)return;
       const requestId=++exportRequestId.current;
@@ -162,6 +199,7 @@ export default function BPMNViewer({
       eventBus.off('gatewayChooser.toggle',toggleGatewayChooser);
       eventBus.off('commandStack.changed',saveManualChanges);
       if(exportTimer.current!==undefined)window.clearTimeout(exportTimer.current);
+      onRegisterSelectionEditorRef.current?.(null);
       onRegisterXmlFlushRef.current(null);
       instance.destroy();
       modeler.current=null;

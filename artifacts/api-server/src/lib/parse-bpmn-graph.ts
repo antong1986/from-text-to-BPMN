@@ -45,3 +45,11 @@ export function parseBpmnRefinement(text: string): { graph: unknown; message: st
       : "Уточнение учтено, диаграмма обновлена.",
   };
 }
+
+export function parseBpmnSelectionEdit(text: string): { operations: unknown; message: string } {
+  const parsed = parseModelJson(text);
+  return {
+    operations: parsed.operations,
+    message: typeof parsed.message === "string" ? parsed.message.trim() : "",
+  };
+}

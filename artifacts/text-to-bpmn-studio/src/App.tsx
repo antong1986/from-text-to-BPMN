@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
-import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
+import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph, type BpmnSelectionOperation } from '@workspace/api-client-react';
 import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from './components/BPMNViewer';
 import SelectionPromptPopover from './components/SelectionPromptPopover';
-import { applySelectionEditToXml } from './utils/selectionEdit';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
 import {
@@ -13,7 +12,6 @@ import {
   extractBpmnXmlModel,
   generateBpmnXmlFromJson,
   mergeRefinementGraphs,
-  mergeRefinementXml,
 } from './utils/bpmnBuilder';
 import { convertSvgToBpmnXml } from './utils/svgToBpmnXml';
 import { MINIMAL_BPMN_XML } from './utils/mockBpmn';
@@ -63,18 +61,40 @@ function getErrorText(error: unknown): string | null {
   return null;
 }
 
-/** Structural comparison (nodes, types, names, flows) so formatting-only differences do not count as a change. */
-function hasDiagramChanged(beforeXml: string, afterXml: string): boolean {
-  if (beforeXml === afterXml) return false;
-  const signature = (xml: string) => {
-    const { graph, nodeXmlIds } = extractBpmnXmlModel(xml);
-    const xmlId = (id: string) => nodeXmlIds.get(id) ?? id;
-    return JSON.stringify({
-      nodes: graph.nodes.map(node => [xmlId(node.id), node.type, node.name, node.gatewayType ?? '', node.eventType ?? '']).sort(),
-      edges: graph.edges.map(edge => `${xmlId(edge.from)}>${xmlId(edge.to)}:${edge.condition ?? ''}`).sort(),
-    });
-  };
-  try { return signature(beforeXml) !== signature(afterXml); } catch { return true; }
+function buildSingleProcessDiagramXml(graph: BpmnGraph, language: Language): string {
+  const xml = generateBpmnXmlFromJson(graph, undefined, language);
+  const document = new DOMParser().parseFromString(xml, 'application/xml');
+  if (document.getElementsByTagName('parsererror').length ||
+      document.documentElement.localName !== 'definitions' ||
+      document.documentElement.namespaceURI !== 'http://www.omg.org/spec/BPMN/20100524/MODEL') {
+    throw new Error('Не удалось подготовить обновлённую BPMN-диаграмму.');
+  }
+
+  const processes = Array.from(document.getElementsByTagNameNS(
+    'http://www.omg.org/spec/BPMN/20100524/MODEL', 'process',
+  ));
+  const planes = Array.from(document.getElementsByTagNameNS(
+    'http://www.omg.org/spec/BPMN/20100524/DI', 'BPMNPlane',
+  ));
+  const process = processes[0];
+  const plane = planes.find(candidate => candidate.getAttribute('bpmnElement') === process?.getAttribute('id')) ?? planes[0];
+  if (!process || !plane) throw new Error('В обновлённой BPMN-диаграмме не найден процесс или плоскость.');
+
+  processes.slice(1).forEach(extra => extra.parentNode?.removeChild(extra));
+  planes.filter(candidate => candidate !== plane).forEach(extra => extra.parentNode?.removeChild(extra));
+  const diagram = plane.parentNode;
+  Array.from(document.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/DI', 'BPMNDiagram'))
+    .filter(candidate => candidate !== diagram)
+    .forEach(extra => extra.parentNode?.removeChild(extra));
+
+  const finalXml = new XMLSerializer().serializeToString(document);
+  const finalDocument = new DOMParser().parseFromString(finalXml, 'application/xml');
+  if (finalDocument.getElementsByTagName('parsererror').length ||
+      finalDocument.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/MODEL', 'process').length !== 1 ||
+      finalDocument.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/DI', 'BPMNPlane').length !== 1) {
+    throw new Error('Обновлённая схема должна содержать один процесс и одну плоскость BPMN.');
+  }
+  return finalXml;
 }
 
 function refinementErrorMessage(error: unknown, language: Language): string {
@@ -165,6 +185,7 @@ function StudioApp(){
   const uploadRequestId=useRef(0);
   const currentXmlRef=useRef(MINIMAL_BPMN_XML);
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
+  const selectionEditor=useRef<((operations:BpmnSelectionOperation[])=>Promise<string>)|null>(null);
   const documentInput=useRef<HTMLInputElement>(null);
   const diagramInput=useRef<HTMLInputElement>(null);
   const diagramImportMenuRef=useRef<HTMLDivElement>(null);
@@ -198,6 +219,9 @@ function StudioApp(){
   const registerDiagramXmlFlush=(flush:(()=>Promise<string>)|null)=>{
     flushDiagramXml.current=flush;
   };
+  const registerSelectionEditor=useCallback((editor:((operations:BpmnSelectionOperation[])=>Promise<string>)|null)=>{
+    selectionEditor.current=editor;
+  },[]);
 
   const refreshAuth=useCallback(async()=>{
     try{
@@ -470,15 +494,15 @@ function StudioApp(){
         graph:baselineGraph,
       }});
       if(requestId!==replyRequestId.current)return;
-      const updatedGraph=parseGeneratedGraph(result.graph);
-      const mergedGraph=mergeRefinementGraphs(baselineGraph,updatedGraph);
-      const updatedXml=result.changed===false?baselineXml:mergeRefinementXml(baselineXml,baselineModel,updatedGraph);
-      if(!hasDiagramChanged(baselineXml,updatedXml)){
+      if(result.changed===false){
         setRollbackSnapshot(null);
-        setChatMessages(v=>[...v,{sender:'ai',text:result.changed===false?result.message:getUiText(sourceLanguage).selectionNoChange}]);
+        setChatMessages(v=>[...v,{sender:'ai',text:result.message}]);
         return;
       }
-      setGraph(mergedGraph);replaceDiagramXml(updatedXml);
+      const updatedGraph=parseGeneratedGraph(result.graph);
+      const mergedGraph=mergeRefinementGraphs(baselineGraph,updatedGraph);
+      const updatedXml=buildSingleProcessDiagramXml(mergedGraph,sourceLanguage);
+      setGraph(extractBpmnXmlModel(updatedXml).graph);replaceDiagramXml(updatedXml);
       setChatMessages(v=>[...v,{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
       await refreshAuth();
@@ -539,13 +563,16 @@ function StudioApp(){
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
       const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
-      const applied=result.changed===false?null:applySelectionEditToXml(baselineXml,result.graph,selectedElementIds);
-      if(!applied||!hasDiagramChanged(baselineXml,applied.xml)){
+      if(!result.operations.length){
         // Keep the selection open so the request can be rephrased; never claim a change that did not happen.
-        setSelectionError(result.changed===false?result.message:getUiText(sourceLanguage).selectionNoChange);
+        setSelectionError(result.message||getUiText(sourceLanguage).selectionNoChange);
         setIsSelectionPending(false);
         return;
       }
+      const applySelectionEdit=selectionEditor.current;
+      if(!applySelectionEdit)throw new Error('Редактор диаграммы ещё не готов.');
+      const updatedXml=await applySelectionEdit(result.operations);
+      const updatedGraph=extractBpmnXmlModel(updatedXml).graph;
       setRollbackSnapshot({
         graph:{nodes:baselineGraph.nodes.map(node=>({...node})),edges:baselineGraph.edges.map(edge=>({...edge}))},
         xml:baselineXml,
@@ -553,8 +580,7 @@ function StudioApp(){
         isValidated,
         sqlSchema,
       });
-      setGraph(applied.graph);
-      replaceDiagramXml(applied.xml);
+      setGraph(updatedGraph);
       setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
       setIsSelectionPending(false);setSelectedElements([]);setSelectionAnchor(null);
@@ -763,6 +789,7 @@ function StudioApp(){
           language={language}
           onXmlChange={handleModelerXmlChange}
           onRegisterXmlFlush={registerDiagramXmlFlush}
+          onRegisterSelectionEditor={registerSelectionEditor}
           selectionMode={isSelectionMode}
           highlightedIds={selectedElementIds}
           onSelectionComplete={handleSelectionComplete}

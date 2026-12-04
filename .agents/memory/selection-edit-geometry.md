@@ -1,12 +1,12 @@
 ---
 name: Selection edit geometry
-description: Why AI edits of selected diagram elements restore original bounds/waypoints instead of trusting the refinement merge layout.
+description: Why selection edits must mutate the live modeler and preserve unrelated diagram geometry.
 ---
-The generic refinement merge re-runs auto-layout. For selection-scoped edits, preserve geometry outside the selected area and its immediate neighbors, but allow those neighbors to move right/down to make room for inserted or replaced steps. Reroute flows touching moved elements.
-**Why:** selection edits need room for new steps without shifting unrelated parts of hand-edited diagrams.
-**How to apply:** use the selected BPMN XML ids to determine the local movable region, preserve bounds/waypoints outside that region, and validate only unique node ids plus references to existing nodes. Do not reject selection edits for geometry, degree counts, or gateway-pair structure. Selection-edit graph node ids are BPMN XML ids.
+Selection-scoped AI edits must use atomic JSON operations against the live bpmn-js modeler rather than rebuilding XML and calling importXML. Preserve existing shape IDs and coordinates; for insertions, move affected downstream neighbors right and let modeling.moveElements update attached flow waypoints. Save the live model as XML into application state without importing it again.
+**Why:** the user requires true in-place edits; full XML regeneration shifts manually arranged blocks and reroutes unrelated arrows.
+**How to apply:** give the model only selected nodes/flows and local neighbor context. Validate operation references and selection scope, but do not reject edits for geometry, degree counts, or gateway-pair structure. Keep update/insert_between/append/remove operations, and return an empty list when no change is needed.
 
 ## AI edits that change nothing
-The model sometimes replies "added step X" while returning an identical graph. The API reports `changed: false` with its own message, and the frontend compares diagram structure before redrawing.
-**Why:** relaying the model's claim made the user think the canvas failed to refresh.
-**How to apply:** never show the model's summary unless the diagram actually changed.
+The model may return an empty operation list instead of a real edit.
+**Why:** relaying a claimed change that did not reach the canvas makes users think the editor failed.
+**How to apply:** show a no-change response when the operation list is empty; only update export/specification state after operations were applied and XML saved.

@@ -81,23 +81,6 @@ export async function parseXmlProcessGraph(xml: string): Promise<XmlProcessGraph
   return { graph: { nodes, edges: [...flows.values()] }, flows };
 }
 
-/**
- * Selection edits intentionally skip process-semantic checks. Only validate that the graph
- * can be serialized safely: unique node ids and edges that reference existing nodes.
- */
-export function validateSelectionGraph(
-  updated: RefinementGraph,
-): { graph: RefinementGraph } | { issue: "invalid-graph" } {
-  const ids = new Set(updated.nodes.map((node) => node.id));
-  if (ids.size !== updated.nodes.length || !updated.nodes.length || [...ids].some((id) => !id.trim())) {
-    return { issue: "invalid-graph" };
-  }
-  if (updated.edges.some((edge) => !ids.has(edge.from) || !ids.has(edge.to))) {
-    return { issue: "invalid-graph" };
-  }
-  return { graph: updated };
-}
-
 export function buildSelectionRule(selectedIds: string[]): string {
   return `Пользователь выделил область для правки (ID: [${selectedIds.join(", ")}]). Ты имеешь полную свободу добавлять, удалять или заменять элементы и связи внутри этой зоны, а также сдвигать соседние невыделенные блоки вправо или вниз, чтобы освободить место для новых шагов и сохранить аккуратные стрелки.`;
 }
@@ -106,6 +89,39 @@ export interface SelectedElementDescriptor {
   id: string;
   name?: string;
   type?: string;
+}
+
+export interface BpmnSelectionEditOperation {
+  op: "update" | "insert_between" | "append" | "remove";
+  id?: string;
+  sourceId?: string;
+  targetId?: string;
+  name?: string;
+  type?: GraphNode["type"];
+  gatewayType?: "exclusive" | "parallel";
+  eventType?: "catch" | "throw";
+  condition?: string;
+}
+
+type SelectionFlowContext = {
+  id: string;
+  from: { id: string; name: string; type: string };
+  to: { id: string; name: string; type: string };
+  condition?: string;
+  selected: boolean;
+};
+
+export interface BpmnSelectionContext {
+  selected: Array<GraphNode & {
+    incoming: SelectionFlowContext[];
+    outgoing: SelectionFlowContext[];
+  }>;
+  neighbors: Array<GraphNode & {
+    incoming: SelectionFlowContext[];
+    outgoing: SelectionFlowContext[];
+  }>;
+  selectedFlows: SelectionFlowContext[];
+  connections: SelectionFlowContext[];
 }
 
 const normalizeName = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
@@ -144,14 +160,145 @@ export function resolveSelectedElements(
   return { matchedIds: [...matched], unresolved };
 }
 
-export function describeSelectedElements(elements: readonly SelectedElementDescriptor[]): string {
-  return elements.map((element) => {
-    const name = element.name?.trim();
-    const type = element.type?.replace(/^bpmn:/, "");
-    return name ? `"${name}" (ID: ${element.id}${type ? `, ${type}` : ""})` : `${element.id}${type ? ` (${type})` : ""}`;
-  }).join(", ");
+/** Build only the selected nodes, direct neighbors, and their local flow context for the AI. */
+export function buildBpmnSelectionContext(
+  original: XmlProcessGraph,
+  selectedIds: readonly string[],
+): BpmnSelectionContext {
+  const selectedNodeIds = new Set(selectedIds.filter((id) =>
+    original.graph.nodes.some((node) => node.id === id),
+  ));
+  const selectedFlowIds = new Set(selectedIds.filter((id) => original.flows.has(id)));
+  const nodeById = new Map(original.graph.nodes.map((node) => [node.id, node]));
+  const oneHopIds = new Set(selectedNodeIds);
+
+  for (const flowId of selectedFlowIds) {
+    const flow = original.flows.get(flowId);
+    if (flow) {
+      oneHopIds.add(flow.from);
+      oneHopIds.add(flow.to);
+    }
+  }
+  for (const flow of original.graph.edges) {
+    if (selectedNodeIds.has(flow.from)) oneHopIds.add(flow.to);
+    if (selectedNodeIds.has(flow.to)) oneHopIds.add(flow.from);
+  }
+
+  const localFlows = [...original.flows.entries()]
+    .filter(([id, flow]) =>
+      selectedFlowIds.has(id) || oneHopIds.has(flow.from) || oneHopIds.has(flow.to),
+    );
+  const flowContext = new Map<string, SelectionFlowContext>();
+  for (const [id, flow] of localFlows) {
+    const from = nodeById.get(flow.from);
+    const to = nodeById.get(flow.to);
+    if (!from || !to) continue;
+    flowContext.set(id, {
+      id,
+      from: { id: from.id, name: from.name, type: from.type },
+      to: { id: to.id, name: to.name, type: to.type },
+      ...(flow.condition ? { condition: flow.condition } : {}),
+      selected: selectedFlowIds.has(id),
+    });
+  }
+  const withFlows = (id: string) => {
+    const node = nodeById.get(id);
+    if (!node) return null;
+    return {
+      ...node,
+      incoming: [...flowContext.values()].filter((flow) => flow.to.id === id),
+      outgoing: [...flowContext.values()].filter((flow) => flow.from.id === id),
+    };
+  };
+
+  const selected = [...selectedNodeIds].map(withFlows).filter((node): node is NonNullable<typeof node> => Boolean(node));
+  const neighbors = [...oneHopIds]
+    .filter((id) => !selectedNodeIds.has(id))
+    .map(withFlows)
+    .filter((node): node is NonNullable<typeof node> => Boolean(node));
+  const selectedFlows = [...selectedFlowIds]
+    .map((id) => flowContext.get(id))
+    .filter((flow): flow is SelectionFlowContext => Boolean(flow));
+
+  return { selected, neighbors, selectedFlows, connections: [...flowContext.values()] };
 }
 
-export function buildUnresolvedSelectionRule(elements: readonly SelectedElementDescriptor[]): string {
-  return `Пользователь выделил на холсте элементы со следующими названиями/ID: [${describeSelectedElements(elements)}]. Внеси изменения точечно в эту часть процесса, не трогая остальную схему`;
+/** Reject operations that target elements outside the selected area or its immediate boundary. */
+export function validateBpmnSelectionOperations(
+  operations: readonly BpmnSelectionEditOperation[],
+  original: XmlProcessGraph,
+  selectedIds: readonly string[],
+): boolean {
+  if (operations.length > 20) return false;
+  const operationKeys = new Set<string>();
+  for (const operation of operations) {
+    const key = operation.op === "insert_between"
+      ? `flow:${operation.sourceId}>${operation.targetId}`
+      : operation.op === "append"
+        ? `append:${operation.sourceId}>${operation.targetId ?? ""}:${operation.name ?? ""}`
+        : `${operation.op}:${operation.id ?? ""}`;
+    if (operationKeys.has(key)) return false;
+    operationKeys.add(key);
+  }
+  const selectedNodeIds = new Set(selectedIds.filter((id) =>
+    original.graph.nodes.some((node) => node.id === id),
+  ));
+  const selectedFlowIds = new Set(selectedIds.filter((id) => original.flows.has(id)));
+  const selectedNodeIdsIncludingFlowEndpoints = new Set(selectedNodeIds);
+  for (const id of selectedFlowIds) {
+    const flow = original.flows.get(id);
+    if (flow) {
+      selectedNodeIdsIncludingFlowEndpoints.add(flow.from);
+      selectedNodeIdsIncludingFlowEndpoints.add(flow.to);
+    }
+  }
+  const boundaryNodeIds = new Set(selectedNodeIdsIncludingFlowEndpoints);
+  for (const edge of original.graph.edges) {
+    if (selectedNodeIds.has(edge.from)) boundaryNodeIds.add(edge.to);
+    if (selectedNodeIds.has(edge.to)) boundaryNodeIds.add(edge.from);
+  }
+
+  for (const operation of operations) {
+    if (operation.op === "update") {
+      if (!operation.id || (!selectedNodeIds.has(operation.id) && !selectedFlowIds.has(operation.id))) return false;
+      if (operation.name === undefined && operation.type === undefined &&
+        operation.gatewayType === undefined && operation.eventType === undefined &&
+        operation.condition === undefined) return false;
+      if (selectedFlowIds.has(operation.id) &&
+        (operation.type !== undefined || operation.gatewayType !== undefined || operation.eventType !== undefined)) return false;
+      continue;
+    }
+    if (operation.op === "remove") {
+      if (!operation.id || (!selectedNodeIds.has(operation.id) && !selectedFlowIds.has(operation.id))) return false;
+      continue;
+    }
+    if (operation.op === "insert_between") {
+      if (!operation.sourceId || !operation.targetId ||
+        !boundaryNodeIds.has(operation.sourceId) || !boundaryNodeIds.has(operation.targetId) ||
+        original.graph.edges.filter((edge) =>
+          edge.from === operation.sourceId && edge.to === operation.targetId,
+        ).length !== 1) return false;
+      continue;
+    }
+    if (operation.op === "append") {
+      if (!operation.sourceId || !boundaryNodeIds.has(operation.sourceId) ||
+        (operation.targetId !== undefined && !boundaryNodeIds.has(operation.targetId))) return false;
+      const source = original.graph.nodes.find((node) => node.id === operation.sourceId);
+      if (!source) return false;
+      const outgoingCount = original.graph.edges.filter((edge) => edge.from === operation.sourceId).length;
+      if (operation.targetId) {
+        const connectionCount = original.graph.edges.filter((edge) =>
+          edge.from === operation.sourceId && edge.to === operation.targetId,
+        ).length;
+        if (connectionCount > 1) return false;
+        const isExistingConnection = connectionCount === 1;
+        if (!isExistingConnection && source.type !== "gateway") return false;
+      } else if (source.type === "gateway" || outgoingCount > 1) {
+        return false;
+      }
+      continue;
+    }
+    return false;
+  }
+  return true;
 }

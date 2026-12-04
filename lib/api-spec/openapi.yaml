@@ -229,11 +229,11 @@ paths:
               $ref: "#/components/schemas/BpmnSelectionEditInput"
       responses:
         "200":
-          description: Updated process graph whose existing node ids are BPMN XML element ids
+          description: Atomic operations to apply to the live BPMN model
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BpmnRefineResponse"
+                $ref: "#/components/schemas/BpmnSelectionEditResponse"
         "400":
           description: Invalid request
           content:
@@ -637,6 +637,108 @@ components:
           type: string
           minLength: 1
       required: [xml, selectedElementIds, prompt]
+    BpmnSelectionEditResponse:
+      type: object
+      properties:
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/BpmnSelectionOperation"
+        message:
+          type: string
+      required: [operations, message]
+    BpmnSelectionOperation:
+      oneOf:
+        - $ref: "#/components/schemas/BpmnSelectionUpdateOperation"
+        - $ref: "#/components/schemas/BpmnSelectionInsertBetweenOperation"
+        - $ref: "#/components/schemas/BpmnSelectionAppendOperation"
+        - $ref: "#/components/schemas/BpmnSelectionRemoveOperation"
+      discriminator:
+        propertyName: op
+        mapping:
+          update: "#/components/schemas/BpmnSelectionUpdateOperation"
+          insert_between: "#/components/schemas/BpmnSelectionInsertBetweenOperation"
+          append: "#/components/schemas/BpmnSelectionAppendOperation"
+          remove: "#/components/schemas/BpmnSelectionRemoveOperation"
+    BpmnSelectionUpdateOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [update]
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [start, end, intermediateEvent, userTask, serviceTask, gateway]
+        gatewayType:
+          type: string
+          enum: [exclusive, parallel]
+        eventType:
+          type: string
+          enum: [catch, throw]
+        condition:
+          type: string
+      required: [op, id]
+    BpmnSelectionInsertBetweenOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [insert_between]
+        sourceId:
+          type: string
+        targetId:
+          type: string
+        type:
+          type: string
+          enum: [intermediateEvent, userTask, serviceTask, gateway]
+        gatewayType:
+          type: string
+          enum: [exclusive, parallel]
+        eventType:
+          type: string
+          enum: [catch, throw]
+        name:
+          type: string
+        condition:
+          type: string
+      required: [op, sourceId, targetId, type, name]
+    BpmnSelectionAppendOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [append]
+        sourceId:
+          type: string
+        targetId:
+          type: string
+        type:
+          type: string
+          enum: [intermediateEvent, userTask, serviceTask, gateway]
+        gatewayType:
+          type: string
+          enum: [exclusive, parallel]
+        eventType:
+          type: string
+          enum: [catch, throw]
+        name:
+          type: string
+        condition:
+          type: string
+      required: [op, sourceId, type, name]
+    BpmnSelectionRemoveOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [remove]
+        id:
+          type: string
+      required: [op, id]
     BpmnSelectedElement:
       type: object
       properties:
