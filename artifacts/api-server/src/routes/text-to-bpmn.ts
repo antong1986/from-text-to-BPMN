@@ -440,7 +440,11 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     return;
   }
   const knownIds = new Set([...original.graph.nodes.map((node) => node.id), ...original.flows.keys()]);
-  const selectedElementIds = [...new Set(input.data.selectedElementIds)].filter((id) => knownIds.has(id));
+  // bpmn-js marquee selection can include label shapes (`<id>_label`) and the root Process/Collaboration:
+  // normalize label ids to their element, drop duplicates and ignore ids that are not flow nodes or sequence flows.
+  const selectedElementIds = [...new Set(
+    input.data.selectedElementIds.map((id) => id.trim().replace(/_label$/, "")).filter(Boolean),
+  )].filter((id) => knownIds.has(id));
   if (!selectedElementIds.length) {
     res.status(400).json({ error: "Выделенные элементы не найдены в диаграмме." });
     return;

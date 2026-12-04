@@ -18,7 +18,7 @@ type DiagramElement = {
   type:string;
   x?:number;y?:number;width?:number;height?:number;
   waypoints?:Array<{x:number;y:number}>;
-  businessObject?:{$instanceOf?:(type:string)=>boolean};
+  businessObject?:{id?:string;$type?:string;$instanceOf?:(type:string)=>boolean};
 };
 type ElementRegistryApi = {getAll:()=>DiagramElement[]};
 export type SelectionAnchor = {clientX:number;clientY:number};
@@ -252,9 +252,16 @@ export default function BPMNViewer({
     const instance=modeler.current;
     if(!instance)return [];
     return instance.get<ElementRegistryApi>('elementRegistry').getAll().filter(element=>
-      element.type!=='label'&&Boolean(element.businessObject?.$instanceOf?.('bpmn:FlowNode')||element.businessObject?.$instanceOf?.('bpmn:SequenceFlow')),
+      element.type!=='label'&&!element.id.endsWith('_label')&&
+      element.type!=='bpmn:Process'&&element.type!=='bpmn:Collaboration'&&
+      element.businessObject?.$type!=='bpmn:Process'&&element.businessObject?.$type!=='bpmn:Collaboration'&&
+      Boolean(element.businessObject?.$instanceOf?.('bpmn:FlowNode')||element.businessObject?.$instanceOf?.('bpmn:SequenceFlow')),
     );
   };
+  // Ids sent to the API: the BPMN XML id (businessObject.id), never label or root elements, without duplicates.
+  const toSelectionIds=(elements:DiagramElement[]):string[]=>[...new Set(elements.map(element=>
+    (element.businessObject?.id||element.id).replace(/_label$/,''),
+  ))];
   const toDiagramPoint=(clientX:number,clientY:number)=>{
     const instance=modeler.current,stage=host.current;
     if(!instance||!stage)return null;
@@ -267,11 +274,11 @@ export default function BPMNViewer({
     const b=toDiagramPoint(Math.max(box.startX,box.x),Math.max(box.startY,box.y));
     if(!a||!b)return [];
     const inside=(x:number,y:number)=>x>=a.x&&x<=b.x&&y>=a.y&&y<=b.y;
-    return selectableElements().filter(element=>{
+    return toSelectionIds(selectableElements().filter(element=>{
       if(element.waypoints)return element.waypoints.some(point=>inside(point.x,point.y));
       const {x=0,y=0,width=0,height=0}=element;
       return x<b.x&&x+width>a.x&&y<b.y&&y+height>a.y;
-    }).map(element=>element.id);
+    }));
   };
   const elementAtPoint=(clientX:number,clientY:number):string[]=>{
     const point=toDiagramPoint(clientX,clientY);
@@ -290,7 +297,7 @@ export default function BPMNViewer({
     // Prefer shapes over arrows and the smallest shape when several overlap.
     const shapes=hits.filter(element=>!element.waypoints).sort((l,r)=>(l.width??0)*(l.height??0)-(r.width??0)*(r.height??0));
     const pick=shapes[0]??hits[0];
-    return pick?[pick.id]:[];
+    return pick?toSelectionIds([pick]):[];
   };
   const handleSelectionPointerDown=(event:ReactPointerEvent<HTMLDivElement>)=>{
     if(event.button!==0)return;
