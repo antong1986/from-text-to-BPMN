@@ -403,9 +403,7 @@ function StudioApp(){
       const importedModel=extractBpmnXmlModel(importedXml);
       if(!importedModel.graph.nodes.length)throw new Error(copy.diagramImportError);
       const existingXml=await flushDiagramXml.current?.()??currentXmlRef.current;
-      const combined=importFormat==='svg'
-        ? appendGraphBelowXml(existingXml,importedModel.graph)
-        : appendBpmnXmlBelowXml(existingXml,importedXml);
+      const combined=appendBpmnXmlBelowXml(existingXml,importedXml);
       setGraph(combined.graph);
       replaceDiagramXml(combined.xml);
       setHasGenerated(true);

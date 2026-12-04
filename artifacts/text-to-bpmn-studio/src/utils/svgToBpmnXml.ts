@@ -1,13 +1,17 @@
-import type { BpmnEdge, BpmnGraph, BpmnNode } from '@workspace/api-client-react';
+import type { BpmnGraph, BpmnNode } from '@workspace/api-client-react';
 import type { Language } from '../i18n';
 import { extractBpmnXmlModel, generateBpmnXmlFromJson } from './bpmnBuilder';
 
 type Point = { x: number; y: number };
 type Bounds = { x: number; y: number; width: number; height: number };
 type Matrix = { a: number; b: number; c: number; d: number; e: number; f: number };
-type SvgNode = { id: string; center: Point; node: BpmnNode };
+type SvgNode = { id: string; bounds: Bounds; center: Point; node: BpmnNode };
+type SvgEdge = { from: string; to: string; waypoints: Point[]; condition?: string };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const BPMNDI_NS = 'http://www.omg.org/spec/BPMN/20100524/DI';
+const DC_NS = 'http://www.omg.org/spec/DD/20100524/DC';
+const DI_NS = 'http://www.omg.org/spec/DD/20100524/DI';
 const EMBEDDED_BPMN_ID = 'text-to-bpmn-source-xml';
 const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
@@ -83,7 +87,7 @@ function numberAttribute(element: Element, name: string): number {
   return Number(element.getAttribute(name) ?? 0);
 }
 
-function parseSvgPathPoints(path: string): Point[] {
+function parseSvgPathPoints(path: string, includeControlPoints = true): Point[] {
   const tokens = path.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
   const points: Point[] = [];
   let command = '';
@@ -130,7 +134,7 @@ function parseSvgPathPoints(path: string): Point[] {
         : upper === 'S' || upper === 'Q' ? [[args[0], args[1]], [args[2], args[3]]]
           : [[args[0], args[1]]];
       const converted = coordinatePairs.map(([px, py]) => point(px, py));
-      points.push(...converted);
+      points.push(...(includeControlPoints ? converted : [converted[converted.length - 1]]));
       const endpoint = converted[converted.length - 1];
       x = endpoint.x;
       y = endpoint.y;
@@ -172,7 +176,14 @@ function geometryPoints(element: Element): Point[] {
 
 function getShapeBounds(group: Element, svgRoot: Element): Bounds | null {
   const visual = group.querySelector('g.djs-visual') ?? group;
-  const geometries = Array.from(visual.querySelectorAll('rect,circle,ellipse,polygon,polyline,path'));
+  const allGeometry = Array.from(visual.querySelectorAll('rect,circle,ellipse,polygon,polyline,path'));
+  const geometries = allGeometry.some(element => element.localName === 'rect')
+    ? allGeometry.filter(element => element.localName === 'rect')
+    : allGeometry.some(element => element.localName === 'circle' || element.localName === 'ellipse')
+      ? allGeometry.filter(element => element.localName === 'circle' || element.localName === 'ellipse')
+      : allGeometry.some(element => element.localName === 'polygon' || element.localName === 'polyline')
+        ? allGeometry.filter(element => element.localName === 'polygon' || element.localName === 'polyline')
+        : allGeometry.filter(element => element.localName === 'path');
   const points = geometries.flatMap(geometry => {
     const matrix = getElementMatrix(geometry, svgRoot);
     return geometryPoints(geometry).map(point => transformPoint(matrix, point));
@@ -199,25 +210,75 @@ function inferNodeType(group: Element, graphics: Element[]): BpmnNode['type'] {
   return 'userTask';
 }
 
-function readPathEndpoints(group: Element, svgRoot: Element): [Point, Point] | null {
+function readPathWaypoints(group: Element, svgRoot: Element): Point[] | null {
   const path = group.querySelector('g.djs-visual path[d]') ?? group.querySelector('path[d]');
-  const value = path?.getAttribute('d');
-  if (!value) return null;
-  const values = value.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
-  if (values.length < 4) return null;
-  const matrix = getElementMatrix(path!, svgRoot);
-  return [
-    transformPoint(matrix, { x: values[0], y: values[1] }),
-    transformPoint(matrix, { x: values[values.length - 2], y: values[values.length - 1] }),
-  ];
+  const polyline = group.querySelector('g.djs-visual polyline[points]') ?? group.querySelector('polyline[points]');
+  const pathValue = path?.getAttribute('d');
+  const polylineValues = polyline?.getAttribute('points');
+  const points = pathValue
+    ? parseSvgPathPoints(pathValue, false)
+    : polylineValues
+      ? (() => {
+          const values = polylineValues.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
+          return Array.from({ length: Math.floor(values.length / 2) }, (_, index) => ({ x: values[index * 2], y: values[index * 2 + 1] }));
+        })()
+      : [];
+  if (points.length < 2) return null;
+  const matrix = getElementMatrix(path ?? polyline!, svgRoot);
+  return points
+    .map(point => transformPoint(matrix, point))
+    .filter((point, index, all) => index === 0 || point.x !== all[index - 1].x || point.y !== all[index - 1].y);
+}
+
+function distanceToShapeBoundary(point: Point, bounds: Bounds): number {
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const dx = Math.max(bounds.x - point.x, 0, point.x - right);
+  const dy = Math.max(bounds.y - point.y, 0, point.y - bottom);
+  if (dx || dy) return Math.hypot(dx, dy);
+  return Math.min(point.x - bounds.x, right - point.x, point.y - bounds.y, bottom - point.y);
 }
 
 function nearestNode(nodes: SvgNode[], point: Point): SvgNode | undefined {
-  return nodes.reduce<SvgNode | undefined>((closest, node) => {
-    const distance = Math.hypot(node.center.x - point.x, node.center.y - point.y);
-    if (!closest || distance < Math.hypot(closest.center.x - point.x, closest.center.y - point.y)) return node;
-    return closest;
-  }, undefined);
+  return nodes.reduce<SvgNode | undefined>((closest, node) =>
+    !closest || distanceToShapeBoundary(point, node.bounds) < distanceToShapeBoundary(point, closest.bounds)
+      ? node
+      : closest, undefined);
+}
+
+function writeImportedLayout(xml: string, nodes: SvgNode[], edges: SvgEdge[]): string {
+  const model = extractBpmnXmlModel(xml);
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const shapeByElement = new Map(Array.from(doc.getElementsByTagNameNS(BPMNDI_NS, 'BPMNShape'))
+    .map(shape => [shape.getAttribute('bpmnElement') ?? '', shape] as const));
+
+  nodes.forEach((item, index) => {
+    const graphId = model.graph.nodes[index]?.id;
+    const xmlId = graphId ? model.nodeXmlIds.get(graphId) : undefined;
+    const shape = xmlId ? shapeByElement.get(xmlId) : undefined;
+    const bounds = shape?.getElementsByTagNameNS(DC_NS, 'Bounds')[0];
+    if (!bounds) throw new Error(`Missing generated BPMN shape for ${item.id}.`);
+    bounds.setAttribute('x', String(item.bounds.x));
+    bounds.setAttribute('y', String(item.bounds.y));
+    bounds.setAttribute('width', String(item.bounds.width));
+    bounds.setAttribute('height', String(item.bounds.height));
+  });
+
+  const diEdges = new Map(Array.from(doc.getElementsByTagNameNS(BPMNDI_NS, 'BPMNEdge'))
+    .map(edge => [edge.getAttribute('bpmnElement') ?? '', edge] as const));
+  edges.forEach((item, index) => {
+    const xmlId = model.edgeXmlIds[index];
+    const edge = xmlId ? diEdges.get(xmlId) : undefined;
+    if (!edge) throw new Error(`Missing generated BPMN edge for imported connection ${index + 1}.`);
+    Array.from(edge.getElementsByTagNameNS(DI_NS, 'waypoint')).forEach(waypoint => waypoint.remove());
+    item.waypoints.forEach(point => {
+      const waypoint = doc.createElementNS(DI_NS, 'di:waypoint');
+      waypoint.setAttribute('x', String(point.x));
+      waypoint.setAttribute('y', String(point.y));
+      edge.appendChild(waypoint);
+    });
+  });
+  return new XMLSerializer().serializeToString(doc);
 }
 
 export function convertSvgToBpmnXml(svg: string, language: Language = 'en'): string {
@@ -241,6 +302,9 @@ export function convertSvgToBpmnXml(svg: string, language: Language = 'en'): str
     })
     .filter(([id, label]) => Boolean(id && label)));
   const groups = Array.from(root.querySelectorAll('g.djs-shape[data-element-id]'));
+  if (!groups.length) {
+    throw new Error('SVG не содержит метаданных BPMN. Экспортируйте схему из Camunda, bpmn.io или Text-to-BPMN Studio.');
+  }
   const nodes: SvgNode[] = [];
   for (const group of groups) {
     const rawId = group.getAttribute('data-element-id') ?? '';
@@ -260,25 +324,39 @@ export function convertSvgToBpmnXml(svg: string, language: Language = 'en'): str
       ...(type === 'gateway' && /parallel/i.test(rawId) ? { gatewayType: 'parallel' as const } : {}),
       ...(type === 'intermediateEvent' ? { eventType: /throw/i.test(rawId) ? 'throw' as const : 'catch' as const } : {}),
     };
-    nodes.push({ id: rawId, node, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } });
+    nodes.push({ id: rawId, bounds, node, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } });
   }
-  if (!nodes.length) throw new Error('No editable BPMN shapes were found in this SVG.');
+  if (!nodes.length) {
+    throw new Error('SVG не содержит распознаваемых фигур BPMN. Экспортируйте схему из BPMN-редактора.');
+  }
 
-  const edges: BpmnEdge[] = [];
+  const edges: SvgEdge[] = [];
   const edgeGroups = Array.from(root.querySelectorAll('g.djs-connection[data-element-id]'));
   for (const group of edgeGroups) {
-    const endpoints = readPathEndpoints(group, root);
-    if (!endpoints) continue;
-    const from = nearestNode(nodes, endpoints[0]);
-    const to = nearestNode(nodes, endpoints[1]);
-    if (!from || !to || from === to) continue;
+    const waypoints = readPathWaypoints(group, root);
+    if (!waypoints || waypoints.length < 2) continue;
+    const from = nearestNode(nodes, waypoints[0]);
+    const to = nearestNode(nodes, waypoints[waypoints.length - 1]);
+    if (!from || !to) continue;
     const condition = labelByElementId.get(group.getAttribute('data-element-id') ?? '') || Array.from(group.querySelectorAll('text'))
       .map(text => text.textContent?.replace(/\s+/g, ' ').trim() ?? '')
       .filter(Boolean)
       .join(' ');
-    edges.push({ from: from.node.id, to: to.node.id, ...(condition ? { condition } : {}) });
+    edges.push({
+      from: from.node.id,
+      to: to.node.id,
+      waypoints,
+      ...(condition ? { condition } : {}),
+    });
+  }
+  if (!edges.length) {
+    throw new Error('В SVG не найдены соединительные линии BPMN. Экспортируйте схему из BPMN-редактора с сохранёнными связями.');
   }
 
-  const graph: BpmnGraph = { nodes: nodes.map(item => item.node), edges };
-  return generateBpmnXmlFromJson(graph, undefined, language);
+  const graph: BpmnGraph = {
+    nodes: nodes.map(item => item.node),
+    edges: edges.map(({ from, to, condition }) => ({ from, to, ...(condition ? { condition } : {}) })),
+  };
+  const generatedXml = generateBpmnXmlFromJson(graph, undefined, language);
+  return writeImportedLayout(generatedXml, nodes, edges);
 }

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1100" height="190" viewBox="0 0 1100 190">
-  <g class="djs-group">
+  <g class="djs-group" transform="translate(5,7)">
     <g class="djs-element djs-shape" data-element-id="StartEvent_1" transform="matrix(1 0 0 1 25 82)">
       <g class="djs-visual"><circle cx="12" cy="12" r="11"/></g>
     </g>

@@ -653,9 +653,52 @@ export function appendBpmnXmlBelowXml(xml:string,importedXml:string):{graph:Bpmn
     importedModel.bounds,
     baseBottom,
   );
+  const mergedXml=mergeRefinementXml(xml,baseModel,stacked.graph,stacked.layoutOverrides);
+  const importedFirstNode=importedModel.graph.nodes[0];
+  const appendedFirstNode=stacked.graph.nodes[baseModel.graph.nodes.length];
+  const importedFirstBounds=importedModel.bounds.get(importedFirstNode.id);
+  const appendedFirstBounds=stacked.layoutOverrides.get(appendedFirstNode.id);
+  if(!importedFirstBounds||!appendedFirstBounds)throw new Error('Не удалось сохранить геометрию импортированной диаграммы.');
+  const offsetX=appendedFirstBounds.x-importedFirstBounds.x;
+  const offsetY=appendedFirstBounds.y-importedFirstBounds.y;
+  const mergedDoc=parseXmlDocument(mergedXml);
+  const importedDocForLayout=parseXmlDocument(importedXml);
+  const mergedPlane=Array.from(mergedDoc.getElementsByTagNameNS(BPMNDI_NS,'BPMNPlane'))[0];
+  const importedPlane=Array.from(importedDocForLayout.getElementsByTagNameNS(BPMNDI_NS,'BPMNPlane'))[0];
+  const mergedModel=extractBpmnXmlModel(mergedXml);
+  if(!mergedPlane||!importedPlane)throw new Error('В XML отсутствует BPMNPlane.');
+
+  importedModel.graph.nodes.forEach((node,index)=>{
+    const sourceBounds=importedModel.bounds.get(node.id);
+    const mergedGraphId=mergedModel.graph.nodes[baseModel.graph.nodes.length+index]?.id;
+    const mergedXmlId=mergedGraphId?mergedModel.nodeXmlIds.get(mergedGraphId):undefined;
+    const targetShape=mergedXmlId?findDiElement(mergedPlane,'BPMNShape','bpmnElement',mergedXmlId):undefined;
+    const targetBounds=targetShape?.getElementsByTagNameNS(DC_NS,'Bounds')[0];
+    if(!sourceBounds||!targetBounds)return;
+    targetBounds.setAttribute('x',String(sourceBounds.x+offsetX));
+    targetBounds.setAttribute('y',String(sourceBounds.y+offsetY));
+    targetBounds.setAttribute('width',String(sourceBounds.width));
+    targetBounds.setAttribute('height',String(sourceBounds.height));
+  });
+
+  importedModel.edgeXmlIds.forEach((sourceFlowId,index)=>{
+    const sourceEdge=findDiElement(importedPlane,'BPMNEdge','bpmnElement',sourceFlowId);
+    const sourceWaypoints=sourceEdge?Array.from(sourceEdge.getElementsByTagNameNS(DI_NS,'waypoint')):[];
+    const targetFlowId=mergedModel.edgeXmlIds[baseModel.edgeXmlIds.length+index];
+    const targetEdge=targetFlowId?findDiElement(mergedPlane,'BPMNEdge','bpmnElement',targetFlowId):undefined;
+    if(!targetEdge||sourceWaypoints.length<2)return;
+    Array.from(targetEdge.getElementsByTagNameNS(DI_NS,'waypoint')).forEach(point=>point.parentNode?.removeChild(point));
+    sourceWaypoints.forEach(sourcePoint=>{
+      const waypoint=mergedDoc.importNode(sourcePoint,true) as Element;
+      waypoint.setAttribute('x',String(Number(sourcePoint.getAttribute('x'))+offsetX));
+      waypoint.setAttribute('y',String(Number(sourcePoint.getAttribute('y'))+offsetY));
+      targetEdge.appendChild(waypoint);
+    });
+  });
+
   return {
     graph:stacked.graph,
-    xml:mergeRefinementXml(xml,baseModel,stacked.graph,stacked.layoutOverrides),
+    xml:new XMLSerializer().serializeToString(mergedDoc),
   };
 }
 
