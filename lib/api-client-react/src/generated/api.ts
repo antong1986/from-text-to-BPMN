@@ -30,6 +30,7 @@ import type {
   BpmnRefineInput,
   BpmnRefineResponse,
   BpmnSelectionEditInput,
+  BpmnSelectionEditResponse,
   BpmnSpecInput,
   BpmnSpecResponse,
   BpmnXmlGenerateInput,
@@ -650,7 +651,7 @@ export const getEditBpmnSelectionUrl = () => {
 /**
  * @summary Apply an AI edit limited to selected BPMN elements
  */
-export const editBpmnSelection = async (bpmnSelectionEditInput: BpmnSelectionEditInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnRefineResponse> => {
+export const editBpmnSelection = async (bpmnSelectionEditInput: BpmnSelectionEditInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnSelectionEditResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -666,7 +667,7 @@ export const editBpmnSelection = async (bpmnSelectionEditInput: BpmnSelectionEdi
     }
     return headers;
   };
-return customFetch<BpmnRefineResponse>(getEditBpmnSelectionUrl(),
+return customFetch<BpmnSelectionEditResponse>(getEditBpmnSelectionUrl(),
   {
     ...options,
     method: 'POST',

@@ -179,22 +179,37 @@ export const EditBpmnSelectionBody = zod.object({
 })
 
 export const EditBpmnSelectionResponse = zod.object({
-  "graph": zod.object({
-  "nodes": zod.array(zod.object({
+  "operations": zod.array(zod.union([zod.object({
+  "op": zod.enum(['update']),
   "id": zod.string(),
-  "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
-  "gatewayType": zod.enum(['exclusive', 'parallel']).optional().describe('Gateway semantics for gateway nodes; omitted values default to exclusive.'),
-  "eventType": zod.enum(['catch', 'throw']).optional().describe('Direction for intermediate events; omitted values default to catch.'),
-  "name": zod.string()
-})),
-  "edges": zod.array(zod.object({
-  "from": zod.string(),
-  "to": zod.string(),
+  "name": zod.string().optional(),
+  "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']).optional(),
+  "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
+  "eventType": zod.enum(['catch', 'throw']).optional(),
   "condition": zod.string().optional()
-}))
-}),
-  "message": zod.string(),
-  "changed": zod.boolean().optional().describe('False when the model returned the diagram without any structural change.')
+}),zod.object({
+  "op": zod.enum(['insert_between']),
+  "sourceId": zod.string(),
+  "targetId": zod.string(),
+  "type": zod.enum(['intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
+  "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
+  "eventType": zod.enum(['catch', 'throw']).optional(),
+  "name": zod.string(),
+  "condition": zod.string().optional()
+}),zod.object({
+  "op": zod.enum(['append']),
+  "sourceId": zod.string(),
+  "targetId": zod.string().optional(),
+  "type": zod.enum(['intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
+  "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
+  "eventType": zod.enum(['catch', 'throw']).optional(),
+  "name": zod.string(),
+  "condition": zod.string().optional()
+}),zod.object({
+  "op": zod.enum(['remove']),
+  "id": zod.string()
+})])),
+  "message": zod.string()
 })
 
 

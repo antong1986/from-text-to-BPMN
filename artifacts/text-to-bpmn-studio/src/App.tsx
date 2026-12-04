@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
-import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
+import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph, type BpmnSelectionOperation } from '@workspace/api-client-react';
 import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from './components/BPMNViewer';
 import SelectionPromptPopover from './components/SelectionPromptPopover';
 import SpecExportButton from './components/SpecExportButton';
@@ -187,6 +187,7 @@ function StudioApp(){
   const uploadRequestId=useRef(0);
   const currentXmlRef=useRef(MINIMAL_BPMN_XML);
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
+  const selectionEditor=useRef<((operations:BpmnSelectionOperation[])=>Promise<string>)|null>(null);
   const documentInput=useRef<HTMLInputElement>(null);
   const diagramInput=useRef<HTMLInputElement>(null);
   const diagramImportMenuRef=useRef<HTMLDivElement>(null);
@@ -220,6 +221,9 @@ function StudioApp(){
   const registerDiagramXmlFlush=(flush:(()=>Promise<string>)|null)=>{
     flushDiagramXml.current=flush;
   };
+  const registerSelectionEditor=useCallback((editor:((operations:BpmnSelectionOperation[])=>Promise<string>)|null)=>{
+    selectionEditor.current=editor;
+  },[]);
 
   const refreshAuth=useCallback(async()=>{
     try{
@@ -564,14 +568,16 @@ function StudioApp(){
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
       const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
-      if(result.changed===false){
+      if(!result.operations.length){
         // Keep the selection open so the request can be rephrased; never claim a change that did not happen.
         setSelectionError(result.message||getUiText(sourceLanguage).selectionNoChange);
         setIsSelectionPending(false);
         return;
       }
-      const updatedGraph=parseGeneratedGraph(result.graph);
-      const updatedXml=buildSingleProcessDiagramXml(updatedGraph,sourceLanguage);
+      const applySelectionEdit=selectionEditor.current;
+      if(!applySelectionEdit)throw new Error('Редактор диаграммы ещё не готов.');
+      const updatedXml=await applySelectionEdit(result.operations);
+      const updatedGraph=extractBpmnXmlModel(updatedXml).graph;
       setRollbackSnapshot({
         graph:{nodes:baselineGraph.nodes.map(node=>({...node})),edges:baselineGraph.edges.map(edge=>({...edge}))},
         xml:baselineXml,
@@ -580,8 +586,7 @@ function StudioApp(){
         isScenarioFinished,
         sqlSchema,
       });
-      setGraph(extractBpmnXmlModel(updatedXml).graph);
-      replaceDiagramXml(updatedXml);
+      setGraph(updatedGraph);
       setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
       setIsSelectionPending(false);setSelectedElements([]);setSelectionAnchor(null);
@@ -795,6 +800,7 @@ function StudioApp(){
           language={language}
           onXmlChange={handleModelerXmlChange}
           onRegisterXmlFlush={registerDiagramXmlFlush}
+          onRegisterSelectionEditor={registerSelectionEditor}
           selectionMode={isSelectionMode}
           highlightedIds={selectedElementIds}
           onSelectionComplete={handleSelectionComplete}

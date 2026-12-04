@@ -138,6 +138,158 @@ export interface BpmnSelectionEditInput {
   prompt: string;
 }
 
+export type BpmnSelectionUpdateOperationOp = typeof BpmnSelectionUpdateOperationOp[keyof typeof BpmnSelectionUpdateOperationOp];
+
+
+export const BpmnSelectionUpdateOperationOp = {
+  update: 'update',
+} as const;
+
+export type BpmnSelectionUpdateOperationType = typeof BpmnSelectionUpdateOperationType[keyof typeof BpmnSelectionUpdateOperationType];
+
+
+export const BpmnSelectionUpdateOperationType = {
+  start: 'start',
+  end: 'end',
+  intermediateEvent: 'intermediateEvent',
+  userTask: 'userTask',
+  serviceTask: 'serviceTask',
+  gateway: 'gateway',
+} as const;
+
+export type BpmnSelectionUpdateOperationGatewayType = typeof BpmnSelectionUpdateOperationGatewayType[keyof typeof BpmnSelectionUpdateOperationGatewayType];
+
+
+export const BpmnSelectionUpdateOperationGatewayType = {
+  exclusive: 'exclusive',
+  parallel: 'parallel',
+} as const;
+
+export type BpmnSelectionUpdateOperationEventType = typeof BpmnSelectionUpdateOperationEventType[keyof typeof BpmnSelectionUpdateOperationEventType];
+
+
+export const BpmnSelectionUpdateOperationEventType = {
+  catch: 'catch',
+  throw: 'throw',
+} as const;
+
+export interface BpmnSelectionUpdateOperation {
+  op: BpmnSelectionUpdateOperationOp;
+  id: string;
+  name?: string;
+  type?: BpmnSelectionUpdateOperationType;
+  gatewayType?: BpmnSelectionUpdateOperationGatewayType;
+  eventType?: BpmnSelectionUpdateOperationEventType;
+  condition?: string;
+}
+
+export type BpmnSelectionInsertBetweenOperationOp = typeof BpmnSelectionInsertBetweenOperationOp[keyof typeof BpmnSelectionInsertBetweenOperationOp];
+
+
+export const BpmnSelectionInsertBetweenOperationOp = {
+  insert_between: 'insert_between',
+} as const;
+
+export type BpmnSelectionInsertBetweenOperationType = typeof BpmnSelectionInsertBetweenOperationType[keyof typeof BpmnSelectionInsertBetweenOperationType];
+
+
+export const BpmnSelectionInsertBetweenOperationType = {
+  intermediateEvent: 'intermediateEvent',
+  userTask: 'userTask',
+  serviceTask: 'serviceTask',
+  gateway: 'gateway',
+} as const;
+
+export type BpmnSelectionInsertBetweenOperationGatewayType = typeof BpmnSelectionInsertBetweenOperationGatewayType[keyof typeof BpmnSelectionInsertBetweenOperationGatewayType];
+
+
+export const BpmnSelectionInsertBetweenOperationGatewayType = {
+  exclusive: 'exclusive',
+  parallel: 'parallel',
+} as const;
+
+export type BpmnSelectionInsertBetweenOperationEventType = typeof BpmnSelectionInsertBetweenOperationEventType[keyof typeof BpmnSelectionInsertBetweenOperationEventType];
+
+
+export const BpmnSelectionInsertBetweenOperationEventType = {
+  catch: 'catch',
+  throw: 'throw',
+} as const;
+
+export interface BpmnSelectionInsertBetweenOperation {
+  op: BpmnSelectionInsertBetweenOperationOp;
+  sourceId: string;
+  targetId: string;
+  type: BpmnSelectionInsertBetweenOperationType;
+  gatewayType?: BpmnSelectionInsertBetweenOperationGatewayType;
+  eventType?: BpmnSelectionInsertBetweenOperationEventType;
+  name: string;
+  condition?: string;
+}
+
+export type BpmnSelectionAppendOperationOp = typeof BpmnSelectionAppendOperationOp[keyof typeof BpmnSelectionAppendOperationOp];
+
+
+export const BpmnSelectionAppendOperationOp = {
+  append: 'append',
+} as const;
+
+export type BpmnSelectionAppendOperationType = typeof BpmnSelectionAppendOperationType[keyof typeof BpmnSelectionAppendOperationType];
+
+
+export const BpmnSelectionAppendOperationType = {
+  intermediateEvent: 'intermediateEvent',
+  userTask: 'userTask',
+  serviceTask: 'serviceTask',
+  gateway: 'gateway',
+} as const;
+
+export type BpmnSelectionAppendOperationGatewayType = typeof BpmnSelectionAppendOperationGatewayType[keyof typeof BpmnSelectionAppendOperationGatewayType];
+
+
+export const BpmnSelectionAppendOperationGatewayType = {
+  exclusive: 'exclusive',
+  parallel: 'parallel',
+} as const;
+
+export type BpmnSelectionAppendOperationEventType = typeof BpmnSelectionAppendOperationEventType[keyof typeof BpmnSelectionAppendOperationEventType];
+
+
+export const BpmnSelectionAppendOperationEventType = {
+  catch: 'catch',
+  throw: 'throw',
+} as const;
+
+export interface BpmnSelectionAppendOperation {
+  op: BpmnSelectionAppendOperationOp;
+  sourceId: string;
+  targetId?: string;
+  type: BpmnSelectionAppendOperationType;
+  gatewayType?: BpmnSelectionAppendOperationGatewayType;
+  eventType?: BpmnSelectionAppendOperationEventType;
+  name: string;
+  condition?: string;
+}
+
+export type BpmnSelectionRemoveOperationOp = typeof BpmnSelectionRemoveOperationOp[keyof typeof BpmnSelectionRemoveOperationOp];
+
+
+export const BpmnSelectionRemoveOperationOp = {
+  remove: 'remove',
+} as const;
+
+export interface BpmnSelectionRemoveOperation {
+  op: BpmnSelectionRemoveOperationOp;
+  id: string;
+}
+
+export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation;
+
+export interface BpmnSelectionEditResponse {
+  operations: BpmnSelectionOperation[];
+  message: string;
+}
+
 export interface BpmnRefineResponse {
   graph: BpmnGraph;
   message: string;

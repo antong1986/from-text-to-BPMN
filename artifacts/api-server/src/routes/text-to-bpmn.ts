@@ -4,7 +4,7 @@ import multer from "multer";
 import { fetchWithRetry } from "../lib/fetch-with-retry";
 import { BPMN_RESPONSE_FORMAT } from "../lib/bpmn-response-format";
 import { getRefinementIssue } from "../lib/bpmn-refinement";
-import { parseBpmnGraph, parseBpmnRefinement } from "../lib/parse-bpmn-graph";
+import { parseBpmnGraph, parseBpmnRefinement, parseBpmnSelectionEdit } from "../lib/parse-bpmn-graph";
 import { extractAndFilterText } from "../lib/document-preparser";
 import {
   GenerateBpmnBody,
@@ -15,13 +15,14 @@ import {
   GenerateSpecBody,
   GenerateSpecResponse,
   EditBpmnSelectionBody,
+  EditBpmnSelectionResponse,
 } from "@workspace/api-zod";
 import {
+  buildBpmnSelectionContext,
   buildSelectionRule,
-  buildUnresolvedSelectionRule,
   parseXmlProcessGraph,
   resolveSelectedElements,
-  validateSelectionGraph,
+  validateBpmnSelectionOperations,
 } from "../lib/bpmn-selection";
 import {
   buildBpmnSourceLanguageInstruction,
@@ -453,8 +454,7 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     res.status(400).json({ error: "Не удалось прочитать BPMN XML текущей диаграммы." });
     return;
   }
-  // bpmn-js selection can include label shapes (`<id>_label`) and root elements, and ids may not match the
-  // XML in edge cases. Never reject the request for that: resolve what we can by id or name and describe the rest.
+  // Resolve only the actual selected nodes and flows. Do not widen an unresolved selection to the whole diagram.
   const { matchedIds: selectedElementIds, unresolved } = resolveSelectedElements(
     original,
     input.data.selectedElementIds,
@@ -467,16 +467,22 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
       matched: selectedElementIds.length,
       unresolvedSample: unresolved.slice(0, 5).map((element) => element.id),
     }, "Some selected elements were not found in the BPMN XML");
+    res.status(422).json({
+      error: "Не удалось сопоставить выделенные элементы с диаграммой. Выделите область ещё раз.",
+    });
+    return;
   }
-  const isBounded = selectedElementIds.length > 0;
-  const selectionRules = [
-    ...(isBounded ? [buildSelectionRule(selectedElementIds)] : []),
-    ...(unresolved.length ? [buildUnresolvedSelectionRule(unresolved)] : []),
-  ].join("\n\n");
+  if (!selectedElementIds.length) {
+    res.status(422).json({ error: "Не удалось найти выбранные элементы в диаграмме." });
+    return;
+  }
 
+  const selectionContext = buildBpmnSelectionContext(original, selectedElementIds);
+  const selectionRules = buildSelectionRule(selectedElementIds);
   const labels = [
-    ...original.graph.nodes.map((node) => node.name),
-    ...original.graph.edges.map((edge) => edge.condition ?? ""),
+    ...selectionContext.selected.map((node) => node.name),
+    ...selectionContext.neighbors.map((node) => node.name),
+    ...selectionContext.connections.map((flow) => flow.condition ?? ""),
   ].join("\n");
   const sourceLanguage = detectBpmnSourceLanguage(labels.trim() ? labels : input.data.prompt);
   const result = await callModel(
@@ -488,12 +494,8 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
       {
         role: "user",
         content: JSON.stringify({
-          selectedNodeIds: selectedElementIds.filter((id) => !original.flows.has(id)),
-          selectedFlows: selectedElementIds.filter((id) => original.flows.has(id)).map((id) => ({ id, ...original.flows.get(id) })),
-          ...(unresolved.length ? { selectedOnCanvas: unresolved } : {}),
+          selection: selectionContext,
           request: input.data.prompt.trim(),
-          currentGraph: original.graph,
-          ...(isBounded ? {} : { currentXml: input.data.xml }),
         }),
       },
     ],
@@ -505,42 +507,36 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     return;
   }
 
-  let edit: { graph: unknown; message: string };
+  let edit: { operations: unknown; message: string };
   try {
-    edit = parseBpmnRefinement(result.content);
+    edit = parseBpmnSelectionEdit(result.content);
   } catch {
-    req.log.warn({ model: getAiModelName() }, "Gemini response was not a valid selection edit");
-    res.status(502).json({ error: "Gemini did not return a valid BPMN graph update." });
+    req.log.warn({ model: getAiModelName() }, "Gemini response was not a valid selection operation list");
+    res.status(502).json({ error: "Gemini did not return valid BPMN edit operations." });
     return;
   }
-  const output = RefineBpmnResponse.safeParse(edit);
+  const output = EditBpmnSelectionResponse.safeParse(edit);
   if (!output.success) {
-    req.log.warn({ model: getAiModelName(), validation: output.error.message }, "Selection edit did not match the BPMN contract");
-    res.status(502).json({ error: "Gemini returned a graph update in an invalid format." });
+    req.log.warn({ model: getAiModelName(), validation: output.error.message }, "Selection edit operations did not match the BPMN contract");
+    res.status(502).json({ error: "Gemini returned edit operations in an invalid format." });
     return;
   }
 
-  // Without any resolvable selection there is no boundary to enforce; only keep the existing structural checks.
-  const bounded = validateSelectionGraph(output.data.graph);
-  const message = hasBpmnLabelsInWrongLanguage([output.data.message], sourceLanguage)
-    ? sourceLanguage === "ru" ? "Выделенная область диаграммы обновлена." : "The selected part of the diagram has been updated."
-    : output.data.message;
-  if ("issue" in bounded) {
+  if (!validateBpmnSelectionOperations(output.data.operations, original, selectedElementIds)) {
+    req.log.warn({ model: getAiModelName() }, "Selection edit operation targeted an element outside the selected context");
     res.status(422).json({
-      error: "ИИ вернул некорректные ссылки на элементы BPMN. Диаграмма сохранена без изменений.",
+      error: "ИИ предложил изменить элементы за пределами выделенной области. Диаграмма сохранена без изменений.",
     });
     return;
   }
+  const message = hasBpmnLabelsInWrongLanguage([output.data.message], sourceLanguage)
+    ? sourceLanguage === "ru" ? "Выделенная область диаграммы обновлена." : "The selected part of the diagram has been updated."
+    : output.data.message.trim() || (sourceLanguage === "ru"
+      ? "Выделенная область диаграммы обновлена."
+      : "The selected part of the diagram has been updated.");
 
-  const canonicalGraph = (graph: typeof bounded.graph) => JSON.stringify({
-    nodes: graph.nodes.map((node) => [
-      node.id, node.type, node.name, node.gatewayType ?? "", node.eventType ?? "",
-    ]).sort(),
-    edges: graph.edges.map((edge) => `${edge.from}>${edge.to}:${edge.condition ?? ""}`).sort(),
-  });
-  if (canonicalGraph(bounded.graph) === canonicalGraph(original.graph)) {
-    req.log.warn({ model: getAiModelName(), modelMessage: output.data.message }, "Selection edit returned an unchanged graph");
-    res.json({ graph: original.graph, message: noChangeMessage(sourceLanguage), changed: false });
+  if (!output.data.operations.length) {
+    res.json({ operations: [], message: noChangeMessage(sourceLanguage) });
     return;
   }
 
@@ -548,7 +544,7 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     sendPaymentRequired(res, req.bpmnLimitMode);
     return;
   }
-  res.json(RefineBpmnResponse.parse({ graph: bounded.graph, message, changed: true }));
+  res.json(EditBpmnSelectionResponse.parse({ operations: output.data.operations, message }));
 });
 
 router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> => {
