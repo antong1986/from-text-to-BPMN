@@ -20,11 +20,13 @@ type DiagramElement = {
   type:string;
   x?:number;y?:number;width?:number;height?:number;
   waypoints?:Array<{x:number;y:number}>;
+  source?:{id:string};
+  target?:{id:string};
   businessObject?:{id?:string;name?:string;$type?:string;$instanceOf?:(type:string)=>boolean};
 };
 type ElementRegistryApi = {getAll:()=>DiagramElement[]};
 export type SelectionAnchor = {clientX:number;clientY:number};
-export type SelectedDiagramElement = {id:string;name?:string;type?:string};
+export type SelectedDiagramElement = {id:string;name:string;type:string;sourceId?:string;targetId?:string};
 type Marquee = {startX:number;startY:number;x:number;y:number};
 const SELECTION_MARKER='ai-selected';
 const DRAG_THRESHOLD=4;
@@ -116,9 +118,11 @@ export default function BPMNViewer({
       if(exportTimer.current!==undefined)window.clearTimeout(exportTimer.current);
       await importPromise.current;
       const result=await instance.saveXML({format:true});
-      const savedXml=result.xml??incomingXml.current;
-      if(result.xml){modelerXml.current=result.xml;onXmlChangeRef.current(result.xml);}
-      return savedXml;
+      if(!result.xml)throw new Error('Не удалось получить актуальный BPMN XML с холста.');
+      modelerXml.current=result.xml;
+      incomingXml.current=result.xml;
+      onXmlChangeRef.current(result.xml);
+      return result.xml;
     };
     onRegisterXmlFlushRef.current(flushXml);
     const applySelectionEdit=async(operations:BpmnSelectionOperation[])=>{
@@ -312,9 +316,15 @@ export default function BPMNViewer({
   const toSelectionIds=(elements:DiagramElement[]):SelectedDiagramElement[]=>{
     const byId=new Map<string,SelectedDiagramElement>();
     elements.forEach(element=>{
-      const id=(element.businessObject?.id||element.id).replace(/_label$/,'');
-      const name=element.businessObject?.name?.trim();
-      if(!byId.has(id))byId.set(id,{id,...(name?{name}:{}),type:element.businessObject?.$type||element.type});
+      if(element.type==='label'||element.id.endsWith('_label'))return;
+      const id=element.id;
+      if(!byId.has(id))byId.set(id,{
+        id,
+        type:element.type,
+        name:element.businessObject?.name||'',
+        ...(element.source?.id?{sourceId:element.source.id}:{}),
+        ...(element.target?.id?{targetId:element.target.id}:{}),
+      });
     });
     return [...byId.values()];
   };

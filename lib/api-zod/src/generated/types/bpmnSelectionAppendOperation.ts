@@ -14,6 +14,10 @@ export interface BpmnSelectionAppendOperation {
   op: BpmnSelectionAppendOperationOp;
   sourceId: string;
   targetId?: string;
+  /** Existing source element name for frontend fallback lookup. */
+  sourceName?: string;
+  /** Existing target element name for frontend fallback lookup. */
+  targetName?: string;
   type: BpmnSelectionAppendOperationType;
   gatewayType?: BpmnSelectionAppendOperationGatewayType;
   eventType?: BpmnSelectionAppendOperationEventType;

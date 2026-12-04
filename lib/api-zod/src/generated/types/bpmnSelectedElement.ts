@@ -8,6 +8,10 @@
 
 export interface BpmnSelectedElement {
   id: string;
-  name?: string;
-  type?: string;
+  name: string;
+  type: string;
+  /** Source shape id for selected sequence flows. */
+  sourceId?: string;
+  /** Target shape id for selected sequence flows. */
+  targetId?: string;
 }

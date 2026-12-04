@@ -120,8 +120,12 @@ export interface DocumentUploadResponse {
 
 export interface BpmnSelectedElement {
   id: string;
-  name?: string;
-  type?: string;
+  name: string;
+  type: string;
+  /** Source shape id for selected sequence flows. */
+  sourceId?: string;
+  /** Target shape id for selected sequence flows. */
+  targetId?: string;
 }
 
 export interface BpmnSelectionEditInput {
@@ -176,6 +180,8 @@ export const BpmnSelectionUpdateOperationEventType = {
 export interface BpmnSelectionUpdateOperation {
   op: BpmnSelectionUpdateOperationOp;
   id: string;
+  /** Existing visible name for frontend fallback lookup when id is stale. */
+  elementName?: string;
   name?: string;
   type?: BpmnSelectionUpdateOperationType;
   gatewayType?: BpmnSelectionUpdateOperationGatewayType;
@@ -220,6 +226,10 @@ export interface BpmnSelectionInsertBetweenOperation {
   op: BpmnSelectionInsertBetweenOperationOp;
   sourceId: string;
   targetId: string;
+  /** Existing source element name for frontend fallback lookup. */
+  sourceName?: string;
+  /** Existing target element name for frontend fallback lookup. */
+  targetName?: string;
   type: BpmnSelectionInsertBetweenOperationType;
   gatewayType?: BpmnSelectionInsertBetweenOperationGatewayType;
   eventType?: BpmnSelectionInsertBetweenOperationEventType;
@@ -264,6 +274,10 @@ export interface BpmnSelectionAppendOperation {
   op: BpmnSelectionAppendOperationOp;
   sourceId: string;
   targetId?: string;
+  /** Existing source element name for frontend fallback lookup. */
+  sourceName?: string;
+  /** Existing target element name for frontend fallback lookup. */
+  targetName?: string;
   type: BpmnSelectionAppendOperationType;
   gatewayType?: BpmnSelectionAppendOperationGatewayType;
   eventType?: BpmnSelectionAppendOperationEventType;
@@ -281,6 +295,8 @@ export const BpmnSelectionRemoveOperationOp = {
 export interface BpmnSelectionRemoveOperation {
   op: BpmnSelectionRemoveOperationOp;
   id: string;
+  /** Existing visible name for frontend fallback lookup when id is stale. */
+  elementName?: string;
 }
 
 export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation;

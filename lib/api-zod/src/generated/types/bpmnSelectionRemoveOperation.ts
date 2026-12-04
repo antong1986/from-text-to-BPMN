@@ -10,4 +10,6 @@ import type { BpmnSelectionRemoveOperationOp } from './bpmnSelectionRemoveOperat
 export interface BpmnSelectionRemoveOperation {
   op: BpmnSelectionRemoveOperationOp;
   id: string;
+  /** Existing visible name for frontend fallback lookup when id is stale. */
+  elementName?: string;
 }

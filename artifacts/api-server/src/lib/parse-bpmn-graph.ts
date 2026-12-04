@@ -48,8 +48,17 @@ export function parseBpmnRefinement(text: string): { graph: unknown; message: st
 
 export function parseBpmnSelectionEdit(text: string): { operations: unknown; message: string } {
   const parsed = parseModelJson(text);
+  const operations = Array.isArray(parsed.operations)
+    ? parsed.operations.map((operation) => {
+        if (!operation || typeof operation !== "object" || Array.isArray(operation)) return operation;
+        const item = operation as Record<string, unknown>;
+        return typeof item.id === "string" || typeof item.elementId !== "string"
+          ? item
+          : { ...item, id: item.elementId };
+      })
+    : parsed.operations;
   return {
-    operations: parsed.operations,
+    operations,
     message: typeof parsed.message === "string" ? parsed.message.trim() : "",
   };
 }

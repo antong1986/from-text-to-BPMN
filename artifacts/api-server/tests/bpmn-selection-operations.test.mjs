@@ -51,6 +51,56 @@ test('selection operations are limited to the selected node and its boundary', a
   ], original, matchedIds), false);
 });
 
+test('selected flow descriptors resolve by their source and target ids', async () => {
+  const original = await parseXmlProcessGraph(xml);
+  const selection = resolveSelectedElements(original, ['stale-flow-id'], [{
+    id: 'stale-flow-id',
+    name: '',
+    type: 'bpmn:SequenceFlow',
+    sourceId: 'Task_1',
+    targetId: 'Task_2',
+  }]);
+
+  assert.deepEqual(selection.matchedIds, ['Flow_2']);
+  assert.deepEqual(selection.unresolved, []);
+});
+
+test('selection operations can resolve stale ids by their exact BPMN names', async () => {
+  const original = await parseXmlProcessGraph(xml);
+  const { matchedIds } = resolveSelectedElements(original, ['Task_2']);
+
+  assert.equal(validateBpmnSelectionOperations([
+    { op: 'update', id: 'stale-task-id', elementName: 'Проверить заказ', name: 'Проверить заявку' },
+  ], original, matchedIds), true);
+  assert.equal(validateBpmnSelectionOperations([
+    {
+      op: 'insert_between',
+      sourceId: 'stale-source-id',
+      sourceName: 'Проверить заказ',
+      targetId: 'stale-target-id',
+      targetName: 'Сохранить заказ',
+      type: 'userTask',
+      name: 'Новая проверка',
+    },
+  ], original, matchedIds), true);
+});
+
+test('unmatched live selections authorize only operations tied to the submitted descriptors', async () => {
+  const original = await parseXmlProcessGraph(xml);
+  const selectedElements = [{
+    id: 'live-canvas-id',
+    name: 'Ручной шаг',
+    type: 'bpmn:UserTask',
+  }];
+
+  assert.equal(validateBpmnSelectionOperations([
+    { op: 'update', id: 'live-canvas-id', elementName: 'Ручной шаг', name: 'Обновлённый шаг' },
+  ], original, [], selectedElements), true);
+  assert.equal(validateBpmnSelectionOperations([
+    { op: 'update', id: 'unrelated-id', elementName: 'Несвязанный блок', name: 'Изменить' },
+  ], original, [], selectedElements), false);
+});
+
 test('selection model response parses atomic operations rather than a complete graph', () => {
   const parsed = parseBpmnSelectionEdit(JSON.stringify({
     operations: [{ op: 'insert_between', sourceId: 'Task_1', targetId: 'Task_2', type: 'serviceTask', name: 'Записать аудит' }],
@@ -59,4 +109,14 @@ test('selection model response parses atomic operations rather than a complete g
   const response = EditBpmnSelectionResponse.parse(parsed);
   assert.equal(response.operations[0].op, 'insert_between');
   assert.equal('graph' in response, false);
+});
+
+test('selection response accepts elementId aliases from the model', () => {
+  const parsed = parseBpmnSelectionEdit(JSON.stringify({
+    operations: [{ op: 'update', elementId: 'Task_2', elementName: 'Проверить заказ', name: 'Проверить заявку' }],
+    message: 'Переименовал шаг.',
+  }));
+  const response = EditBpmnSelectionResponse.parse(parsed);
+
+  assert.equal(response.operations[0].id, 'Task_2');
 });

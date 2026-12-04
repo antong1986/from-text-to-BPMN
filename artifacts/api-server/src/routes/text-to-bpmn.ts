@@ -454,7 +454,7 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     res.status(400).json({ error: "Не удалось прочитать BPMN XML текущей диаграммы." });
     return;
   }
-  // Resolve only the actual selected nodes and flows. Do not widen an unresolved selection to the whole diagram.
+  // Resolve what can be matched from the fresh XML, but always preserve the full live-canvas descriptors for the model.
   const { matchedIds: selectedElementIds, unresolved } = resolveSelectedElements(
     original,
     input.data.selectedElementIds,
@@ -466,23 +466,23 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
       parsedFlows: original.flows.size,
       matched: selectedElementIds.length,
       unresolvedSample: unresolved.slice(0, 5).map((element) => element.id),
-    }, "Some selected elements were not found in the BPMN XML");
-    res.status(422).json({
-      error: "Не удалось сопоставить выделенные элементы с диаграммой. Выделите область ещё раз.",
-    });
-    return;
+    }, "Some selected canvas elements could not be matched exactly to BPMN XML");
   }
-  if (!selectedElementIds.length) {
+  const selectedElements = (input.data.selectedElements ?? []).filter((element) =>
+    element.type !== "label" && !element.id.endsWith("_label"),
+  );
+  if (!selectedElementIds.length && !selectedElements.length) {
     res.status(422).json({ error: "Не удалось найти выбранные элементы в диаграмме." });
     return;
   }
 
   const selectionContext = buildBpmnSelectionContext(original, selectedElementIds);
-  const selectionRules = buildSelectionRule(selectedElementIds);
+  const selectionRules = buildSelectionRule([...new Set([...input.data.selectedElementIds, ...selectedElementIds])]);
   const labels = [
     ...selectionContext.selected.map((node) => node.name),
     ...selectionContext.neighbors.map((node) => node.name),
     ...selectionContext.connections.map((flow) => flow.condition ?? ""),
+    ...selectedElements.map((element) => element.name ?? ""),
   ].join("\n");
   const sourceLanguage = detectBpmnSourceLanguage(labels.trim() ? labels : input.data.prompt);
   const result = await callModel(
@@ -495,6 +495,7 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
         role: "user",
         content: JSON.stringify({
           selection: selectionContext,
+          selectedElements,
           request: input.data.prompt.trim(),
         }),
       },
@@ -522,7 +523,13 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     return;
   }
 
-  if (!validateBpmnSelectionOperations(output.data.operations, original, selectedElementIds)) {
+  const operationsWithinSelection = validateBpmnSelectionOperations(
+    output.data.operations,
+    original,
+    selectedElementIds,
+    selectedElements,
+  );
+  if (!operationsWithinSelection) {
     req.log.warn({ model: getAiModelName() }, "Selection edit operation targeted an element outside the selected context");
     res.status(422).json({
       error: "ИИ предложил изменить элементы за пределами выделенной области. Диаграмма сохранена без изменений.",

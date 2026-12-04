@@ -13,6 +13,8 @@ import type { BpmnSelectionUpdateOperationType } from './bpmnSelectionUpdateOper
 export interface BpmnSelectionUpdateOperation {
   op: BpmnSelectionUpdateOperationOp;
   id: string;
+  /** Existing visible name for frontend fallback lookup when id is stale. */
+  elementName?: string;
   name?: string;
   type?: BpmnSelectionUpdateOperationType;
   gatewayType?: BpmnSelectionUpdateOperationGatewayType;

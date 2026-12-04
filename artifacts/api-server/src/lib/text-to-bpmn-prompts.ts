@@ -59,16 +59,17 @@ export function buildBpmnSpecLanguageInstruction(language: "en" | "ru"): string 
 
 export const BPMN_SELECTION_EDIT_SYSTEM_PROMPT = `Ты точечно редактируешь живую BPMN-диаграмму по запросу пользователя.
 Тебе передаются только выделенные элементы, их непосредственные соседи и входящие/исходящие связи. ID существующих элементов — реальные ID BPMN XML.
-Верни только JSON вида {"operations":[{"op":"insert_between","sourceId":"Task_A","targetId":"Task_B","type":"userTask","name":"Проверить заявку"}],"message":"Кратко опиши изменение"}. Не возвращай полный граф, XML или markdown.
+Верни только JSON вида {"operations":[{"op":"insert_between","sourceId":"Task_A","sourceName":"Проверить заявку","targetId":"Task_B","targetName":"Согласовать заявку","type":"userTask","name":"Внести данные"}],"message":"Кратко опиши изменение"}. Не возвращай полный граф, XML или markdown.
 Поддерживаемые операции:
-- {"op":"update","id":"Task_A","name":"Новое название","type":"userTask"} — изменить name и/или type существующего выделенного элемента; для gateway можно задать gatewayType="exclusive"|"parallel", для intermediateEvent — eventType="catch"|"throw". Для выделенного потока можно обновить подпись через condition.
-- {"op":"insert_between","sourceId":"Task_A","targetId":"Task_B","type":"userTask","name":"Новый шаг","condition":"Условие"} — вставить один новый элемент в существующую связь sourceId → targetId. condition — необязательная подпись первого потока; для gateway и intermediateEvent укажи gatewayType/eventType.
-- {"op":"append","sourceId":"Gateway_A","targetId":"Task_B","type":"userTask","name":"Новая ветка","condition":"Условие"} — добавить шаг после sourceId; targetId необязателен для линейного продолжения, но укажи его для дополнительной ветки шлюза, чтобы завершить маршрут. Для новой ветки шлюза укажи condition, а для gateway и intermediateEvent — gatewayType/eventType.
-- {"op":"remove","id":"Task_A"} — удалить выделенный элемент. Приложение автоматически пересоединит его входящие и исходящие потоки.
+- {"op":"update","id":"Task_A","elementName":"Проверить заявку","name":"Новое название","type":"userTask"} — изменить name и/или type существующего выделенного элемента; elementName — точная текущая подпись для запасного поиска, name — новая подпись. Для gateway можно задать gatewayType="exclusive"|"parallel", для intermediateEvent — eventType="catch"|"throw". Для выделенного потока можно обновить подпись через condition.
+- {"op":"insert_between","sourceId":"Task_A","sourceName":"Проверить заявку","targetId":"Task_B","targetName":"Согласовать заявку","type":"userTask","name":"Новый шаг","condition":"Условие"} — вставить один новый элемент в существующую связь. sourceName и targetName передавай точно как в контексте для запасного поиска.
+- {"op":"append","sourceId":"Gateway_A","sourceName":"Решение принято?","targetId":"Task_B","targetName":"Согласовать заявку","type":"userTask","name":"Новая ветка","condition":"Условие"} — добавить шаг после sourceId; targetId необязателен для линейного продолжения, но укажи его для дополнительной ветки шлюза. Имена существующих элементов передавай точно.
+- {"op":"remove","id":"Task_A","elementName":"Проверить заявку"} — удалить выделенный элемент. elementName — точная текущая подпись для запасного поиска; приложение автоматически пересоединит его входящие и исходящие потоки.
 Правила:
 - Возвращай только минимальный список операций, необходимый для запроса; пустой список используй, если менять нечего.
 - Для update и remove используй только ID выделенных элементов. Для insert_between указывай существующую непосредственную связь из переданного контекста; для append — выделенный элемент или его непосредственного соседа.
 - Не создавай копии существующих элементов и не изменяй остальную схему. Новые элементы создаёт приложение, поэтому не придумывай им ID.
+- Используй точные ID и имена существующих блоков/стрелок из объекта selectedElements. Для update/remove добавляй elementName, для insert_between/append — sourceName и targetName, чтобы приложение могло найти элемент, если ID не совпадёт.
 - Типы новых элементов: intermediateEvent (eventType catch|throw), userTask, serviceTask, gateway (gatewayType exclusive|parallel). Для update также доступны start и end.
 - Указывай type только для реальной замены типа; имя передавай через name. Для изменения типа задачи выбирай userTask для ручной работы и serviceTask для автоматизации.
 - Соблюдай язык подписей существующих элементов. Не придумывай изменение, которого нет в запросе.

@@ -89,13 +89,18 @@ export interface SelectedElementDescriptor {
   id: string;
   name?: string;
   type?: string;
+  sourceId?: string;
+  targetId?: string;
 }
 
 export interface BpmnSelectionEditOperation {
   op: "update" | "insert_between" | "append" | "remove";
   id?: string;
+  elementName?: string;
   sourceId?: string;
   targetId?: string;
+  sourceName?: string;
+  targetName?: string;
   name?: string;
   type?: GraphNode["type"];
   gatewayType?: "exclusive" | "parallel";
@@ -151,6 +156,15 @@ export function resolveSelectedElements(
   const unresolved: SelectedElementDescriptor[] = [];
   for (const descriptor of descriptors.values()) {
     if (knownIds.has(descriptor.id)) { matched.add(descriptor.id); continue; }
+    if (descriptor.sourceId && descriptor.targetId) {
+      const matchingFlows = [...original.flows.entries()].filter(([, flow]) =>
+        flow.from === descriptor.sourceId && flow.to === descriptor.targetId,
+      );
+      if (matchingFlows.length === 1) {
+        matched.add(matchingFlows[0][0]);
+        continue;
+      }
+    }
     const name = descriptor.name ? normalizeName(descriptor.name) : "";
     const byName = name ? original.graph.nodes.filter((node) => normalizeName(node.name) === name) : [];
     if (byName.length === 1) { matched.add(byName[0].id); continue; }
@@ -228,6 +242,7 @@ export function validateBpmnSelectionOperations(
   operations: readonly BpmnSelectionEditOperation[],
   original: XmlProcessGraph,
   selectedIds: readonly string[],
+  selectedElements: readonly SelectedElementDescriptor[] = [],
 ): boolean {
   if (operations.length > 20) return false;
   const operationKeys = new Set<string>();
@@ -257,38 +272,103 @@ export function validateBpmnSelectionOperations(
     if (selectedNodeIds.has(edge.from)) boundaryNodeIds.add(edge.to);
     if (selectedNodeIds.has(edge.to)) boundaryNodeIds.add(edge.from);
   }
+  const rawBoundaryIds = new Set<string>();
+  const selectedFlowPairs = new Set<string>();
+  for (const element of selectedElements) {
+    rawBoundaryIds.add(element.id);
+    if (element.sourceId) rawBoundaryIds.add(element.sourceId);
+    if (element.targetId) rawBoundaryIds.add(element.targetId);
+    if (element.sourceId && element.targetId) {
+      selectedFlowPairs.add(`${element.sourceId}>${element.targetId}`);
+    }
+  }
+  const matchesRawSelection = (id?: string, name?: string) => {
+    const normalizedName = name ? normalizeName(name) : "";
+    return selectedElements.some((element) =>
+      (id !== undefined && element.id === id) ||
+      (normalizedName !== "" && normalizeName(element.name ?? "") === normalizedName),
+    );
+  };
+  const matchesRawBoundary = (id?: string, name?: string) => {
+    const normalizedName = name ? normalizeName(name) : "";
+    return Boolean((id && rawBoundaryIds.has(id)) || selectedElements.some((element) =>
+      normalizedName !== "" && normalizeName(element.name ?? "") === normalizedName,
+    ));
+  };
+  const resolveNodeId = (id?: string, name?: string) => {
+    if (id && original.graph.nodes.some((node) => node.id === id)) return id;
+    const normalizedName = name ? normalizeName(name) : "";
+    if (!normalizedName) return undefined;
+    const matches = original.graph.nodes.filter((node) => normalizeName(node.name) === normalizedName);
+    return matches.length === 1 ? matches[0].id : undefined;
+  };
+  const resolveFlowId = (id?: string, name?: string) => {
+    if (id && original.flows.has(id)) return id;
+    const normalizedName = name ? normalizeName(name) : "";
+    if (!normalizedName) return undefined;
+    const matches = [...original.flows.entries()].filter(([, edge]) =>
+      normalizeName(edge.condition ?? "") === normalizedName,
+    );
+    return matches.length === 1 ? matches[0][0] : undefined;
+  };
 
   for (const operation of operations) {
     if (operation.op === "update") {
-      if (!operation.id || (!selectedNodeIds.has(operation.id) && !selectedFlowIds.has(operation.id))) return false;
+      const nodeId = selectedNodeIds.has(operation.id ?? "")
+        ? operation.id
+        : resolveNodeId(operation.id, operation.elementName);
+      const flowId = selectedFlowIds.has(operation.id ?? "")
+        ? operation.id
+        : resolveFlowId(operation.id, operation.elementName);
+      if ((!nodeId || !selectedNodeIds.has(nodeId)) &&
+        (!flowId || !selectedFlowIds.has(flowId)) &&
+        !matchesRawSelection(operation.id, operation.elementName)) return false;
       if (operation.name === undefined && operation.type === undefined &&
         operation.gatewayType === undefined && operation.eventType === undefined &&
         operation.condition === undefined) return false;
-      if (selectedFlowIds.has(operation.id) &&
+      if (flowId && selectedFlowIds.has(flowId) &&
         (operation.type !== undefined || operation.gatewayType !== undefined || operation.eventType !== undefined)) return false;
       continue;
     }
     if (operation.op === "remove") {
-      if (!operation.id || (!selectedNodeIds.has(operation.id) && !selectedFlowIds.has(operation.id))) return false;
+      const nodeId = selectedNodeIds.has(operation.id ?? "")
+        ? operation.id
+        : resolveNodeId(operation.id, operation.elementName);
+      const flowId = selectedFlowIds.has(operation.id ?? "")
+        ? operation.id
+        : resolveFlowId(operation.id, operation.elementName);
+      if ((!nodeId || !selectedNodeIds.has(nodeId)) &&
+        (!flowId || !selectedFlowIds.has(flowId)) &&
+        !matchesRawSelection(operation.id, operation.elementName)) return false;
       continue;
     }
     if (operation.op === "insert_between") {
-      if (!operation.sourceId || !operation.targetId ||
-        !boundaryNodeIds.has(operation.sourceId) || !boundaryNodeIds.has(operation.targetId) ||
-        original.graph.edges.filter((edge) =>
-          edge.from === operation.sourceId && edge.to === operation.targetId,
-        ).length !== 1) return false;
+      const sourceId = resolveNodeId(operation.sourceId, operation.sourceName);
+      const targetId = resolveNodeId(operation.targetId, operation.targetName);
+      const isKnownConnection = Boolean(sourceId && targetId &&
+        boundaryNodeIds.has(sourceId) && boundaryNodeIds.has(targetId) &&
+        original.graph.edges.filter((edge) => edge.from === sourceId && edge.to === targetId).length === 1);
+      if (!isKnownConnection &&
+        !selectedFlowPairs.has(`${operation.sourceId}>${operation.targetId}`)) return false;
       continue;
     }
     if (operation.op === "append") {
-      if (!operation.sourceId || !boundaryNodeIds.has(operation.sourceId) ||
-        (operation.targetId !== undefined && !boundaryNodeIds.has(operation.targetId))) return false;
-      const source = original.graph.nodes.find((node) => node.id === operation.sourceId);
+      const sourceId = resolveNodeId(operation.sourceId, operation.sourceName);
+      const targetId = operation.targetId === undefined
+        ? undefined
+        : resolveNodeId(operation.targetId, operation.targetName);
+      if (!sourceId || !boundaryNodeIds.has(sourceId) ||
+        (operation.targetId !== undefined && (!targetId || !boundaryNodeIds.has(targetId)))) {
+        if (!matchesRawSelection(operation.sourceId, operation.sourceName) ||
+          (operation.targetId !== undefined && !matchesRawBoundary(operation.targetId, operation.targetName))) return false;
+        continue;
+      }
+      const source = original.graph.nodes.find((node) => node.id === sourceId);
       if (!source) return false;
-      const outgoingCount = original.graph.edges.filter((edge) => edge.from === operation.sourceId).length;
-      if (operation.targetId) {
+      const outgoingCount = original.graph.edges.filter((edge) => edge.from === sourceId).length;
+      if (targetId) {
         const connectionCount = original.graph.edges.filter((edge) =>
-          edge.from === operation.sourceId && edge.to === operation.targetId,
+          edge.from === sourceId && edge.to === targetId,
         ).length;
         if (connectionCount > 1) return false;
         const isExistingConnection = connectionCount === 1;

@@ -14,6 +14,10 @@ export interface BpmnSelectionInsertBetweenOperation {
   op: BpmnSelectionInsertBetweenOperationOp;
   sourceId: string;
   targetId: string;
+  /** Existing source element name for frontend fallback lookup. */
+  sourceName?: string;
+  /** Existing target element name for frontend fallback lookup. */
+  targetName?: string;
   type: BpmnSelectionInsertBetweenOperationType;
   gatewayType?: BpmnSelectionInsertBetweenOperationGatewayType;
   eventType?: BpmnSelectionInsertBetweenOperationEventType;

@@ -668,6 +668,9 @@ components:
           enum: [update]
         id:
           type: string
+        elementName:
+          type: string
+          description: Existing visible name for frontend fallback lookup when id is stale.
         name:
           type: string
         type:
@@ -692,6 +695,12 @@ components:
           type: string
         targetId:
           type: string
+        sourceName:
+          type: string
+          description: Existing source element name for frontend fallback lookup.
+        targetName:
+          type: string
+          description: Existing target element name for frontend fallback lookup.
         type:
           type: string
           enum: [intermediateEvent, userTask, serviceTask, gateway]
@@ -716,6 +725,12 @@ components:
           type: string
         targetId:
           type: string
+        sourceName:
+          type: string
+          description: Existing source element name for frontend fallback lookup.
+        targetName:
+          type: string
+          description: Existing target element name for frontend fallback lookup.
         type:
           type: string
           enum: [intermediateEvent, userTask, serviceTask, gateway]
@@ -738,6 +753,9 @@ components:
           enum: [remove]
         id:
           type: string
+        elementName:
+          type: string
+          description: Existing visible name for frontend fallback lookup when id is stale.
       required: [op, id]
     BpmnSelectedElement:
       type: object
@@ -748,7 +766,13 @@ components:
           type: string
         type:
           type: string
-      required: [id]
+        sourceId:
+          type: string
+          description: Source shape id for selected sequence flows.
+        targetId:
+          type: string
+          description: Target shape id for selected sequence flows.
+      required: [id, name, type]
     BpmnRefineResponse:
       type: object
       properties:

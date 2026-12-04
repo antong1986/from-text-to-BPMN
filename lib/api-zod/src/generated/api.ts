@@ -172,8 +172,10 @@ export const EditBpmnSelectionBody = zod.object({
   "selectedElementIds": zod.array(zod.string()).min(1),
   "selectedElements": zod.array(zod.object({
   "id": zod.string(),
-  "name": zod.string().optional(),
-  "type": zod.string().optional()
+  "name": zod.string(),
+  "type": zod.string(),
+  "sourceId": zod.string().optional().describe('Source shape id for selected sequence flows.'),
+  "targetId": zod.string().optional().describe('Target shape id for selected sequence flows.')
 })).optional().describe('Selected canvas elements with their visible names and types, used when ids cannot be matched in the XML.'),
   "prompt": zod.string().min(1)
 })
@@ -182,6 +184,7 @@ export const EditBpmnSelectionResponse = zod.object({
   "operations": zod.array(zod.union([zod.object({
   "op": zod.enum(['update']),
   "id": zod.string(),
+  "elementName": zod.string().optional().describe('Existing visible name for frontend fallback lookup when id is stale.'),
   "name": zod.string().optional(),
   "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']).optional(),
   "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
@@ -191,6 +194,8 @@ export const EditBpmnSelectionResponse = zod.object({
   "op": zod.enum(['insert_between']),
   "sourceId": zod.string(),
   "targetId": zod.string(),
+  "sourceName": zod.string().optional().describe('Existing source element name for frontend fallback lookup.'),
+  "targetName": zod.string().optional().describe('Existing target element name for frontend fallback lookup.'),
   "type": zod.enum(['intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
   "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
   "eventType": zod.enum(['catch', 'throw']).optional(),
@@ -200,6 +205,8 @@ export const EditBpmnSelectionResponse = zod.object({
   "op": zod.enum(['append']),
   "sourceId": zod.string(),
   "targetId": zod.string().optional(),
+  "sourceName": zod.string().optional().describe('Existing source element name for frontend fallback lookup.'),
+  "targetName": zod.string().optional().describe('Existing target element name for frontend fallback lookup.'),
   "type": zod.enum(['intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
   "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
   "eventType": zod.enum(['catch', 'throw']).optional(),
@@ -207,7 +214,8 @@ export const EditBpmnSelectionResponse = zod.object({
   "condition": zod.string().optional()
 }),zod.object({
   "op": zod.enum(['remove']),
-  "id": zod.string()
+  "id": zod.string(),
+  "elementName": zod.string().optional().describe('Existing visible name for frontend fallback lookup when id is stale.')
 })])),
   "message": zod.string()
 })

@@ -36,10 +36,20 @@ const BPMN_TYPE: Record<string, string> = {
   gateway: 'bpmn:ExclusiveGateway',
 };
 
-function resolveElement(registry: any, id: string): DiagramShape | undefined {
-  return registry.getAll().find((element: DiagramShape) =>
-    element.businessObject?.id === id || element.id === id,
-  );
+function normalizeName(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function resolveElement(registry: any, id: string, name?: string): DiagramShape | undefined {
+  const direct = registry.get(id) as DiagramShape | undefined;
+  if (direct) return direct;
+  const elements = registry.getAll() as DiagramShape[];
+  const byId = elements.find(element => element.businessObject?.id === id || element.id === id);
+  if (byId) return byId;
+  const normalizedName = name ? normalizeName(name) : '';
+  if (!normalizedName) return undefined;
+  const matches = elements.filter(element => normalizeName(element.businessObject?.name ?? '') === normalizedName);
+  return matches[0];
 }
 
 function isConnection(element: DiagramShape): element is DiagramConnection {
@@ -94,17 +104,24 @@ export function applyBpmnSelectionOperations(
   const elementFactory = modeler.get('elementFactory');
   const bpmnReplace = modeler.get('bpmnReplace');
 
-  const requireElement = (id: string): DiagramShape => {
-    const element = resolveElement(registry, id);
+  const requireElement = (id: string, name?: string): DiagramShape => {
+    const element = resolveElement(registry, id, name);
     if (!element) throw new Error(`Не найден элемент диаграммы ${id}.`);
     return element;
   };
 
-  const matchingConnection = (sourceId: string, targetId: string): DiagramConnection => {
+  const matchingConnection = (
+    sourceId: string,
+    targetId: string,
+    sourceName?: string,
+    targetName?: string,
+  ): DiagramConnection => {
+    const source = requireElement(sourceId, sourceName);
+    const target = requireElement(targetId, targetName);
     const matches = registry.getAll().filter((element: DiagramShape): element is DiagramConnection =>
       isConnection(element) &&
-      (element.source.businessObject.id === sourceId || element.source.id === sourceId) &&
-      (element.target.businessObject.id === targetId || element.target.id === targetId),
+      element.source === source &&
+      element.target === target,
     );
     if (matches.length !== 1) {
       throw new Error('Не удалось однозначно найти поток между выбранными элементами.');
@@ -114,9 +131,14 @@ export function applyBpmnSelectionOperations(
 
   // Check all references before mutating the canvas so stale AI output cannot leave a partial edit.
   for (const operation of operations) {
-    if (operation.op === 'update' || operation.op === 'remove') requireElement(operation.id);
+    if (operation.op === 'update' || operation.op === 'remove') requireElement(operation.id, operation.elementName);
     else if (operation.op === 'insert_between') {
-      const connection = matchingConnection(operation.sourceId, operation.targetId);
+      const connection = matchingConnection(
+        operation.sourceId,
+        operation.targetId,
+        operation.sourceName,
+        operation.targetName,
+      );
       if (connection.source.parent !== connection.target.parent ||
         connection.source.x >= connection.target.x ||
         connection.target.x - connection.source.x - connection.source.width + 160 < 120) {
@@ -124,12 +146,11 @@ export function applyBpmnSelectionOperations(
       }
     }
     else {
-      const source = requireElement(operation.sourceId);
+      const source = requireElement(operation.sourceId, operation.sourceName);
       if (operation.targetId) {
-        const target = requireElement(operation.targetId);
+        const target = requireElement(operation.targetId, operation.targetName);
         const direct = (source.outgoing ?? []).some(connection =>
-          connection.target.businessObject.id === operation.targetId ||
-          connection.target.id === operation.targetId,
+          connection.target === target,
         );
         if (!direct && (!source.businessObject.$instanceOf?.('bpmn:Gateway') ||
           source.parent !== target.parent || source.x >= target.x)) {
@@ -174,11 +195,13 @@ export function applyBpmnSelectionOperations(
     targetId: string,
     type: string,
     name: string,
+    sourceName?: string,
+    targetName?: string,
     condition?: string,
     gatewayType?: 'exclusive' | 'parallel',
     eventType?: 'catch' | 'throw',
   ) => {
-    const oldConnection = matchingConnection(sourceId, targetId);
+    const oldConnection = matchingConnection(sourceId, targetId, sourceName, targetName);
     const source = oldConnection.source;
     const target = oldConnection.target;
     if (source.parent !== target.parent || source.x >= target.x) {
@@ -207,22 +230,21 @@ export function applyBpmnSelectionOperations(
   };
 
   const append = (operation: Extract<BpmnSelectionOperation, { op: 'append' }>) => {
-    const source = requireElement(operation.sourceId);
+    const source = requireElement(operation.sourceId, operation.sourceName);
     if (isConnection(source)) throw new Error('Нельзя добавить блок после потока без указания узла.');
     const outgoing = (source.outgoing ?? []).filter(isConnection);
     if (operation.targetId) {
+      const target = requireElement(operation.targetId, operation.targetName);
       const direct = outgoing.find(connection =>
-        connection.target.businessObject.id === operation.targetId ||
-        connection.target.id === operation.targetId,
+        connection.target === target,
       );
       if (direct) {
-        insertBetween(operation.sourceId, operation.targetId, operation.type, operation.name, operation.condition, operation.gatewayType, operation.eventType);
+        insertBetween(operation.sourceId, operation.targetId, operation.type, operation.name, operation.sourceName, operation.targetName, operation.condition, operation.gatewayType, operation.eventType);
         return;
       }
       if (!source.businessObject.$instanceOf?.('bpmn:Gateway')) {
         throw new Error('Добавить отдельную ветку можно только от шлюза.');
       }
-      const target = requireElement(operation.targetId);
       if (source.parent !== target.parent || source.x >= target.x) {
         throw new Error('Для новой ветки целевой блок должен находиться справа от шлюза.');
       }
@@ -246,7 +268,7 @@ export function applyBpmnSelectionOperations(
     }
     if (outgoing.length === 1) {
       const target = outgoing[0].target;
-      insertBetween(operation.sourceId, target.businessObject.id, operation.type, operation.name, operation.condition, operation.gatewayType, operation.eventType);
+      insertBetween(operation.sourceId, target.businessObject.id, operation.type, operation.name, operation.sourceName, target.businessObject.name, operation.condition, operation.gatewayType, operation.eventType);
       return;
     }
     if (outgoing.length > 1) {
@@ -269,7 +291,7 @@ export function applyBpmnSelectionOperations(
 
   for (const operation of operations) {
     if (operation.op === 'update') {
-      let element = requireElement(operation.id);
+      let element = requireElement(operation.id, operation.elementName);
       if (isConnection(element)) {
         const name = operation.condition ?? operation.name;
         if (name !== undefined) modeling.updateProperties(element, { name });
@@ -283,11 +305,11 @@ export function applyBpmnSelectionOperations(
       if (operation.name !== undefined) properties.name = operation.name;
       if (Object.keys(properties).length) modeling.updateProperties(element, properties);
     } else if (operation.op === 'insert_between') {
-      insertBetween(operation.sourceId, operation.targetId, operation.type, operation.name, operation.condition, operation.gatewayType, operation.eventType);
+      insertBetween(operation.sourceId, operation.targetId, operation.type, operation.name, operation.sourceName, operation.targetName, operation.condition, operation.gatewayType, operation.eventType);
     } else if (operation.op === 'append') {
       append(operation);
     } else {
-      const element = requireElement(operation.id);
+      const element = requireElement(operation.id, operation.elementName);
       if (isConnection(element)) {
         modeling.removeConnection(element);
         continue;

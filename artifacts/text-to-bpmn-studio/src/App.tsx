@@ -564,7 +564,9 @@ function StudioApp(){
     setIsSelectionPending(true);setSelectionError('');
     const sourceLanguage=detectSourceLanguage(`${userInput}\n${graph.nodes.map(node=>node.name).join('\n')}`.trim()||prompt);
     try{
-      const baselineXml=await flushDiagramXml.current?.()??currentXmlRef.current;
+      const saveLiveXml=flushDiagramXml.current;
+      if(!saveLiveXml)throw new Error('Редактор диаграммы ещё не готов.');
+      const baselineXml=await saveLiveXml();
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
       const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
