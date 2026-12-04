@@ -13,6 +13,7 @@ import {
   mergeRefinementGraphs,
   mergeRefinementXml,
 } from './utils/bpmnBuilder';
+import { convertSvgToBpmnXml } from './utils/svgToBpmnXml';
 import { MINIMAL_BPMN_XML } from './utils/mockBpmn';
 import { generateSqlSchema } from './utils/generateSqlSchema';
 import { parseGeneratedGraph } from './utils/parseGeneratedGraph';
@@ -135,6 +136,7 @@ function StudioApp(){
   const [isDocumentUploading,setIsDocumentUploading]=useState(false);
   const [isGenerating,setIsGenerating]=useState(false);
   const [isDiagramImporting,setIsDiagramImporting]=useState(false);
+  const [isDiagramImportMenuOpen,setIsDiagramImportMenuOpen]=useState(false);
   const [diagramImportError,setDiagramImportError]=useState('');
   const [authStatus,setAuthStatus]=useState<AuthStatus|null>(null);
   const [isPaymentMenuOpen,setIsPaymentMenuOpen]=useState(false);
@@ -151,6 +153,8 @@ function StudioApp(){
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
   const documentInput=useRef<HTMLInputElement>(null);
   const diagramInput=useRef<HTMLInputElement>(null);
+  const diagramImportMenuRef=useRef<HTMLDivElement>(null);
+  const diagramImportFormat=useRef<'xml'|'svg'>('xml');
   const messageEnd=useRef<HTMLDivElement>(null);
   const paymentMenuRef=useRef<HTMLDivElement>(null);
   const refine=useRefineBpmn();
@@ -274,6 +278,24 @@ function StudioApp(){
     };
   },[isPaymentMenuOpen]);
   useEffect(()=>{
+    if(!isDiagramImportMenuOpen)return;
+    const onPointerDown=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&!diagramImportMenuRef.current?.contains(event.target))setIsDiagramImportMenuOpen(false);
+    };
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'){
+        setIsDiagramImportMenuOpen(false);
+        diagramImportMenuRef.current?.querySelector<HTMLButtonElement>('[data-testid="button-import-diagram"]')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown',onPointerDown);
+    document.addEventListener('keydown',onKeyDown);
+    return()=>{
+      document.removeEventListener('pointerdown',onPointerDown);
+      document.removeEventListener('keydown',onKeyDown);
+    };
+  },[isDiagramImportMenuOpen]);
+  useEffect(()=>{
     if(authStatus?.authenticated!==true){
       setIsPaymentMenuOpen(false);
       setPaymentFailed(false);
@@ -368,11 +390,17 @@ function StudioApp(){
     setIsDiagramImporting(true);
     setDiagramImportError('');
     try{
-      const importedXml=await file.text();
+      const fileContents=await file.text();
+      const importFormat=diagramImportFormat.current;
+      const importedXml=importFormat==='svg'
+        ? convertSvgToBpmnXml(fileContents,language)
+        : fileContents;
       const importedModel=extractBpmnXmlModel(importedXml);
       if(!importedModel.graph.nodes.length)throw new Error(copy.diagramImportError);
       const existingXml=await flushDiagramXml.current?.()??currentXmlRef.current;
-      const combined=appendBpmnXmlBelowXml(existingXml,importedXml);
+      const combined=importFormat==='svg'
+        ? appendGraphBelowXml(existingXml,importedModel.graph)
+        : appendBpmnXmlBelowXml(existingXml,importedXml);
       setGraph(combined.graph);
       replaceDiagramXml(combined.xml);
       setHasGenerated(true);
@@ -384,7 +412,9 @@ function StudioApp(){
       setSqlSchema(null);
       setAiError('');
     }catch(error){
-      setDiagramImportError(error instanceof Error?error.message:copy.diagramImportError);
+      setDiagramImportError(diagramImportFormat.current==='svg'
+        ? copy.svgImportError
+        : error instanceof Error?error.message:copy.diagramImportError);
     }finally{
       setIsDiagramImporting(false);
     }
@@ -548,20 +578,38 @@ function StudioApp(){
         <div className="canvas-heading">
           <div className="canvas-icon"><Network size={16}/></div>
           <div><div className="canvas-title">{copy.canvasTitle}</div><div className="canvas-sub" data-testid="status-canvas-summary">{hasGenerated?copy.canvasSummary(graph.nodes.length,graph.edges.length):copy.canvasReady}</div></div>
-          <button
-            type="button"
-            className="secondary-btn canvas-import-btn"
-            onClick={()=>diagramInput.current?.click()}
-            disabled={isDiagramImporting||isGenerating||isDocumentUploading}
-            data-testid="button-import-diagram"
-          >
-            {isDiagramImporting?<span className="spin" aria-hidden="true"/>:<Upload size={13}/>}
-            {isDiagramImporting?copy.importingDiagram:copy.importDiagram}
-          </button>
+          <div className="canvas-import-control" ref={diagramImportMenuRef}>
+            <button
+              type="button"
+              className="secondary-btn canvas-import-btn"
+              onClick={()=>setIsDiagramImportMenuOpen(open=>!open)}
+              disabled={isDiagramImporting||isGenerating||isDocumentUploading}
+              aria-expanded={isDiagramImportMenuOpen}
+              aria-haspopup="menu"
+              aria-controls="canvas-import-menu"
+              data-testid="button-import-diagram"
+            >
+              {isDiagramImporting?<span className="spin" aria-hidden="true"/>:<Upload size={13}/>}
+              {isDiagramImporting?copy.importingDiagram:copy.importDiagram}
+              {!isDiagramImporting&&<ChevronDown size={13}/>}
+            </button>
+            {isDiagramImportMenuOpen&&<div className="spec-menu canvas-import-menu" id="canvas-import-menu" role="menu" data-testid="menu-import-diagram">
+              <button type="button" role="menuitem" onClick={()=>{
+                diagramImportFormat.current='xml';
+                setIsDiagramImportMenuOpen(false);
+                diagramInput.current?.click();
+              }} data-testid="button-import-xml">{copy.importXml}</button>
+              <button type="button" role="menuitem" onClick={()=>{
+                diagramImportFormat.current='svg';
+                setIsDiagramImportMenuOpen(false);
+                diagramInput.current?.click();
+              }} data-testid="button-import-svg">{copy.importSvg}</button>
+            </div>}
+          </div>
           <input
             ref={diagramInput}
             type="file"
-            accept=".bpmn,.xml,application/xml,text/xml"
+            accept=".bpmn,.xml,.svg,application/xml,text/xml,image/svg+xml"
             onChange={event=>void handleDiagramImportSelected(event)}
             hidden
             data-testid="input-import-diagram"

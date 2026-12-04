@@ -53,8 +53,11 @@ export interface StudioCopy {
   canvasReady: string;
   canvasSummary: (nodes: number, flows: number) => string;
   importDiagram: string;
+  importXml: string;
+  importSvg: string;
   importingDiagram: string;
   diagramImportError: string;
+  svgImportError: string;
   databaseButton: string;
   validatorTooltip: string;
   adminUnlimited: string;
@@ -167,9 +170,12 @@ const english: StudioCopy = {
   canvasTitle: 'Diagram canvas',
   canvasReady: 'Ready to build a process',
   canvasSummary: (nodes, flows) => `${nodes} elements · ${flows} flows`,
-  importDiagram: 'Import diagram (XML)',
+  importDiagram: 'Import diagram',
+  importXml: 'Import XML',
+  importSvg: 'Import SVG',
   importingDiagram: 'Importing…',
   diagramImportError: 'Could not import this BPMN file. Check that it contains a diagram with layout information.',
+  svgImportError: 'Could not convert this SVG. Import an SVG exported from a BPMN diagram.',
   databaseButton: 'Database schema',
   validatorTooltip: 'Answer the AI validator’s question to confirm the process logic, or finish the scenario manually',
   adminUnlimited: 'Admin / Unlimited',
@@ -282,9 +288,12 @@ const russian: StudioCopy = {
   canvasTitle: 'Холст диаграммы',
   canvasReady: 'Готов к построению процесса',
   canvasSummary: (nodes, flows) => `${nodes} элементов · ${flows} потоков`,
-  importDiagram: 'Импортировать диаграмму (XML)',
+  importDiagram: 'Импорт диаграммы',
+  importXml: 'Импортировать XML',
+  importSvg: 'Импортировать SVG',
   importingDiagram: 'Импортирую…',
   diagramImportError: 'Не удалось импортировать BPMN-файл. Проверьте XML и наличие схемы с координатами элементов.',
+  svgImportError: 'Не удалось преобразовать SVG. Загрузите SVG, экспортированный из BPMN-диаграммы.',
   databaseButton: 'Схема БД',
   validatorTooltip: 'Ответьте на вопрос ИИ-валидатора, чтобы подтвердить логику процесса или завершите сценарий вручную',
   adminUnlimited: 'Разработчик / Безлимит',
