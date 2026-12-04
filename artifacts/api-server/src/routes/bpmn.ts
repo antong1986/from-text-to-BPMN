@@ -12,7 +12,7 @@ import { fetchWithRetry, isTimeoutError } from "../lib/fetch-with-retry";
 
 const router: IRouter = Router();
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const OPENROUTER_MODEL = "google/gemini-2.5-flash";
+const OPENROUTER_MODEL = "google/gemini-3.8-flash";
 const MAX_PROMPT_LENGTH = 60_000;
 const OPENROUTER_ATTEMPT_TIMEOUT_MS = 180_000;
 const OPENROUTER_TOTAL_TIMEOUT_MS = 240_000;
