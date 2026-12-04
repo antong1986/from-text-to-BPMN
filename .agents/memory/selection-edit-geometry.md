@@ -2,9 +2,9 @@
 name: Selection edit geometry
 description: Why AI edits of selected diagram elements restore original bounds/waypoints instead of trusting the refinement merge layout.
 ---
-The generic refinement merge re-runs the auto-layout (gateway branch spacing shifts subtrees), which moves unselected shapes on hand-edited diagrams.
-**Why:** the user's selection-edit requirement forbids changing coordinates of unselected parts.
-**How to apply:** for selection-scoped edits, keep every pre-existing shape's original bounds and every untouched flow's original waypoints; route only new/rewired flows. The server also force-restores unselected nodes/flows the model altered. Selection-edit graphs use BPMN XML ids as node ids.
+The generic refinement merge re-runs auto-layout. For selection-scoped edits, preserve geometry outside the selected area and its immediate neighbors, but allow those neighbors to move right/down to make room for inserted or replaced steps. Reroute flows touching moved elements.
+**Why:** selection edits need room for new steps without shifting unrelated parts of hand-edited diagrams.
+**How to apply:** use the selected BPMN XML ids to determine the local movable region, preserve bounds/waypoints outside that region, and validate only unique node ids plus references to existing nodes. Do not reject selection edits for geometry, degree counts, or gateway-pair structure. Selection-edit graph node ids are BPMN XML ids.
 
 ## AI edits that change nothing
 The model sometimes replies "added step X" while returning an identical graph. The API reports `changed: false` with its own message, and the frontend compares diagram structure before redrawing.

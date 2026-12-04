@@ -19,10 +19,9 @@ import {
 import {
   buildSelectionRule,
   buildUnresolvedSelectionRule,
-  checkUnboundedSelectionEdit,
-  enforceSelectionBoundary,
   parseXmlProcessGraph,
   resolveSelectedElements,
+  validateSelectionGraph,
 } from "../lib/bpmn-selection";
 import {
   buildBpmnSourceLanguageInstruction,
@@ -470,7 +469,6 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     }, "Some selected elements were not found in the BPMN XML");
   }
   const isBounded = selectedElementIds.length > 0;
-  const selectedSet = new Set(selectedElementIds);
   const selectionRules = [
     ...(isBounded ? [buildSelectionRule(selectedElementIds)] : []),
     ...(unresolved.length ? [buildUnresolvedSelectionRule(unresolved)] : []),
@@ -523,27 +521,27 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
   }
 
   // Without any resolvable selection there is no boundary to enforce; only keep the existing structural checks.
-  const bounded = isBounded
-    ? enforceSelectionBoundary(original, selectedSet, output.data.graph)
-    : checkUnboundedSelectionEdit(original, output.data.graph);
+  const bounded = validateSelectionGraph(output.data.graph);
   const message = hasBpmnLabelsInWrongLanguage([output.data.message], sourceLanguage)
     ? sourceLanguage === "ru" ? "Выделенная область диаграммы обновлена." : "The selected part of the diagram has been updated."
     : output.data.message;
   if ("issue" in bounded) {
-    if (bounded.issue === "unchanged") {
-      req.log.warn({ model: getAiModelName(), modelMessage: output.data.message }, "Selection edit returned an unchanged graph");
-      res.json({ graph: original.graph, message: noChangeMessage(sourceLanguage), changed: false });
-      return;
-    }
     res.status(422).json({
-      error: bounded.issue === "invalid-gateway-structure"
-        ? "Изменение нарушило структуру шлюзов или связность процесса. Диаграмма сохранена без изменений."
-        : "Изменение создало некорректные связи. Диаграмма сохранена без изменений.",
+      error: "ИИ вернул некорректные ссылки на элементы BPMN. Диаграмма сохранена без изменений.",
     });
     return;
   }
-  if (bounded.restored) {
-    req.log.warn({ model: getAiModelName(), restored: bounded.restored }, "Selection edit touched unselected elements; restored them");
+
+  const canonicalGraph = (graph: typeof bounded.graph) => JSON.stringify({
+    nodes: graph.nodes.map((node) => [
+      node.id, node.type, node.name, node.gatewayType ?? "", node.eventType ?? "",
+    ]).sort(),
+    edges: graph.edges.map((edge) => `${edge.from}>${edge.to}:${edge.condition ?? ""}`).sort(),
+  });
+  if (canonicalGraph(bounded.graph) === canonicalGraph(original.graph)) {
+    req.log.warn({ model: getAiModelName(), modelMessage: output.data.message }, "Selection edit returned an unchanged graph");
+    res.json({ graph: original.graph, message: noChangeMessage(sourceLanguage), changed: false });
+    return;
   }
 
   if (!(await consumeBPMNGeneration(req))) {

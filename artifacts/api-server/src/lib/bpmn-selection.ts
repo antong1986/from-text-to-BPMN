@@ -1,5 +1,5 @@
 import { BpmnModdle } from "bpmn-moddle";
-import { hasValidGatewayStructure, type RefinementGraph } from "./bpmn-refinement";
+import type { RefinementGraph } from "./bpmn-refinement";
 
 const moddle = new BpmnModdle();
 
@@ -81,98 +81,25 @@ export async function parseXmlProcessGraph(xml: string): Promise<XmlProcessGraph
   return { graph: { nodes, edges: [...flows.values()] }, flows };
 }
 
-function sameEdge(left: GraphEdge, right: GraphEdge): boolean {
-  return left.from === right.from && left.to === right.to && (left.condition ?? "") === (right.condition ?? "");
-}
-
-export type SelectionEditIssue = "invalid-graph" | "invalid-gateway-structure" | "unchanged";
-
 /**
- * Enforces the selection boundary: every unselected node keeps its id, type and name,
- * and every flow between two unselected nodes (that was not itself selected) is kept.
- * Returns the repaired graph or the reason it cannot be applied.
+ * Selection edits intentionally skip process-semantic checks. Only validate that the graph
+ * can be serialized safely: unique node ids and edges that reference existing nodes.
  */
-export function enforceSelectionBoundary(
-  original: XmlProcessGraph,
-  selectedIds: ReadonlySet<string>,
+export function validateSelectionGraph(
   updated: RefinementGraph,
-): { graph: RefinementGraph; restored: number } | { issue: SelectionEditIssue } {
-  const updatedIds = new Set(updated.nodes.map((node) => node.id));
-  if (updatedIds.size !== updated.nodes.length) return { issue: "invalid-graph" };
-
-  let restored = 0;
-  const originalById = new Map(original.graph.nodes.map((node) => [node.id, node]));
-  const nodes: GraphNode[] = updated.nodes.map((node) => {
-    const before = originalById.get(node.id);
-    if (!before || selectedIds.has(node.id)) return node;
-    const changed = before.type !== node.type || before.name !== node.name ||
-      (before.gatewayType ?? null) !== (node.gatewayType ?? before.gatewayType ?? null) ||
-      (before.eventType ?? null) !== (node.eventType ?? before.eventType ?? null);
-    if (changed) restored += 1;
-    return { ...before };
-  });
-  for (const before of original.graph.nodes) {
-    if (!selectedIds.has(before.id) && !updatedIds.has(before.id)) {
-      nodes.push({ ...before });
-      restored += 1;
-    }
-  }
-
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  const edges: GraphEdge[] = updated.edges
-    .filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to))
-    .map((edge) => ({ from: edge.from, to: edge.to, ...(edge.condition ? { condition: edge.condition } : {}) }));
-  if (edges.length !== updated.edges.length) return { issue: "invalid-graph" };
-
-  // Flows between unselected nodes are frozen: restore them and drop any new flow the model added between them.
-  const isFrozen = (edge: GraphEdge) =>
-    originalById.has(edge.from) && originalById.has(edge.to) &&
-    !selectedIds.has(edge.from) && !selectedIds.has(edge.to);
-  const frozenOriginal = [...original.flows].filter(([flowId, edge]) => !selectedIds.has(flowId) && isFrozen(edge)).map(([, edge]) => edge);
-  const result: GraphEdge[] = [];
-  for (const edge of edges) {
-    if (!isFrozen(edge)) { result.push(edge); continue; }
-    const selectedFlow = [...original.flows].some(([flowId, flow]) => selectedIds.has(flowId) && flow.from === edge.from && flow.to === edge.to);
-    if (selectedFlow) { result.push(edge); continue; }
-    if (frozenOriginal.some((flow) => sameEdge(flow, edge))) continue;
-    restored += 1; // unselected flow was rewired between untouched nodes
-  }
-  for (const flow of frozenOriginal) result.push({ ...flow });
-  const nextEdges = result.filter((edge, index) => result.findIndex((other) => sameEdge(other, edge)) === index);
-
-  const graph = { nodes, edges: nextEdges };
-  if (hasValidGatewayStructure(original.graph) && !hasValidGatewayStructure(graph)) {
-    return { issue: "invalid-gateway-structure" };
-  }
-  const canonical = (value: RefinementGraph) => JSON.stringify({
-    nodes: [...value.nodes].map((node) => [node.id, node.type, node.name, node.gatewayType ?? "", node.eventType ?? ""]).sort(),
-    edges: value.edges.map((edge) => `${edge.from}>${edge.to}:${edge.condition ?? ""}`).sort(),
-  });
-  if (canonical(graph) === canonical(original.graph)) return { issue: "unchanged" };
-  return { graph, restored };
-}
-
-/** Validation for edits whose selection could not be matched to XML ids (no boundary to enforce). */
-export function checkUnboundedSelectionEdit(
-  original: XmlProcessGraph,
-  updated: RefinementGraph,
-): { graph: RefinementGraph; restored: number } | { issue: SelectionEditIssue } {
+): { graph: RefinementGraph } | { issue: "invalid-graph" } {
   const ids = new Set(updated.nodes.map((node) => node.id));
-  if (ids.size !== updated.nodes.length || !updated.nodes.length) return { issue: "invalid-graph" };
-  if (updated.edges.some((edge) => !ids.has(edge.from) || !ids.has(edge.to))) return { issue: "invalid-graph" };
-  if (hasValidGatewayStructure(original.graph) && !hasValidGatewayStructure(updated)) {
-    return { issue: "invalid-gateway-structure" };
+  if (ids.size !== updated.nodes.length || !updated.nodes.length || [...ids].some((id) => !id.trim())) {
+    return { issue: "invalid-graph" };
   }
-  const canonical = (value: RefinementGraph) => JSON.stringify({
-    nodes: [...value.nodes].map((node) => [node.id, node.type, node.name, node.gatewayType ?? "", node.eventType ?? ""]).sort(),
-    edges: value.edges.map((edge) => `${edge.from}>${edge.to}:${edge.condition ?? ""}`).sort(),
-  });
-  if (canonical(updated) === canonical(original.graph)) return { issue: "unchanged" };
-  return { graph: updated, restored: 0 };
+  if (updated.edges.some((edge) => !ids.has(edge.from) || !ids.has(edge.to))) {
+    return { issue: "invalid-graph" };
+  }
+  return { graph: updated };
 }
 
 export function buildSelectionRule(selectedIds: string[]): string {
-  return `Пользователь выделил конкретные элементы с ID: [${selectedIds.join(", ")}]. Внеси изменения ТОЛЬКО в эти элементы, их связи или добавь новые шаги строго в эту область согласно запросу. Категорически запрещено менять структуру, названия и координаты остальных невыделенных частей диаграммы`;
+  return `Пользователь выделил область для правки (ID: [${selectedIds.join(", ")}]). Ты имеешь полную свободу добавлять, удалять или заменять элементы и связи внутри этой зоны, а также сдвигать соседние невыделенные блоки вправо или вниз, чтобы освободить место для новых шагов и сохранить аккуратные стрелки.`;
 }
 
 export interface SelectedElementDescriptor {

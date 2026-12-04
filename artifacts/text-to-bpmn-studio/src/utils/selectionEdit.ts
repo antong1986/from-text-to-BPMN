@@ -49,7 +49,7 @@ function remove(element: Element | undefined | null): void {
  * Applies an AI edit limited to selected elements. Removed/retyped elements are patched in place,
  * then new nodes and flows are merged while unchanged shapes and routes keep their geometry.
  */
-export function applySelectionEditToXml(xml: string, updated: SelectionEditGraph): { xml: string; graph: BpmnGraph } {
+export function applySelectionEditToXml(xml: string, updated: SelectionEditGraph, selectedIds: readonly string[] = []): { xml: string; graph: BpmnGraph } {
   const baseModel = extractBpmnXmlModel(xml);
   const baseNodeByXmlId = new Map(baseModel.graph.nodes.map(node => [baseModel.nodeXmlIds.get(node.id)!, node]));
   const updatedById = new Map(updated.nodes.map(node => [node.id, node]));
@@ -59,6 +59,34 @@ export function applySelectionEditToXml(xml: string, updated: SelectionEditGraph
   const process = doc.getElementsByTagNameNS(BPMN_NS, 'process')[0];
   if (!process) throw new Error('В XML не найден процесс BPMN.');
   const elementsById = new Map(processElements(process).map(element => [element.getAttribute('id')!, element]));
+  // Preserve unrelated geometry, but allow the selected area and its immediate neighbours
+  // to move when the refinement layout needs room for inserted or replaced steps.
+  const movableXmlIds = new Set(selectedIds.map(id => id.replace(/_label$/, '')));
+  const graphIdByXmlId = new Map([...baseModel.nodeXmlIds].map(([graphId, xmlId]) => [xmlId, graphId]));
+  const selectedGraphIds = new Set<string>();
+  selectedIds.forEach(id => {
+    const cleanId = id.replace(/_label$/, '');
+    const flowIndex = baseModel.edgeXmlIds.indexOf(cleanId);
+    if (flowIndex >= 0) {
+      const edge = baseModel.graph.edges[flowIndex];
+      selectedGraphIds.add(edge.from);
+      selectedGraphIds.add(edge.to);
+    } else {
+      const graphId = graphIdByXmlId.get(cleanId);
+      if (graphId) selectedGraphIds.add(graphId);
+    }
+  });
+  const movableGraphIds = new Set(selectedGraphIds);
+  baseModel.graph.edges.forEach(edge => {
+    if (selectedGraphIds.has(edge.from) || selectedGraphIds.has(edge.to)) {
+      movableGraphIds.add(edge.from);
+      movableGraphIds.add(edge.to);
+      const fromXmlId = baseModel.nodeXmlIds.get(edge.from);
+      const toXmlId = baseModel.nodeXmlIds.get(edge.to);
+      if (fromXmlId) movableXmlIds.add(fromXmlId);
+      if (toXmlId) movableXmlIds.add(toXmlId);
+    }
+  });
 
   // 1. Remove flows that the edit no longer contains (matched by endpoints, one-to-one).
   const remainingUpdatedEdges = updated.edges.filter(edge => baseNodeByXmlId.has(edge.from) && baseNodeByXmlId.has(edge.to));
@@ -152,7 +180,10 @@ export function applySelectionEditToXml(xml: string, updated: SelectionEditGraph
       const centerY = anchor.y + anchor.height / 2;
       const x = predecessor ? predecessor.x + predecessor.width + 60 : anchor.x - 60 - size.width;
       let candidate: NodeBounds = { x: Math.round(x), y: Math.round(centerY - size.height / 2), ...size };
-      const occupied = [...prunedModel.bounds.values(), ...newNodeBounds.values()];
+      const occupied = [
+        ...[...prunedModel.bounds].filter(([graphId]) => !movableGraphIds.has(graphId)).map(([, bounds]) => bounds),
+        ...newNodeBounds.values(),
+      ];
       const overlaps = (box: NodeBounds) => occupied.some(other =>
         box.x < other.x + other.width + 24 && box.x + box.width + 24 > other.x &&
         box.y < other.y + other.height + 24 && box.y + box.height + 24 > other.y);
@@ -164,7 +195,12 @@ export function applySelectionEditToXml(xml: string, updated: SelectionEditGraph
     });
   }
   const mergedXml = mergeRefinementXml(prunedXml, prunedModel, refined, new Map([...prunedModel.bounds, ...newNodeBounds]));
-  const finalXml = restoreGeometry(prunedXml, mergedXml, newNodeBounds, prunedModel.nodeXmlIds, resizedXmlIds);
+  const finalXml = restoreGeometry(prunedXml, mergedXml, newNodeBounds, prunedModel.nodeXmlIds, resizedXmlIds, movableXmlIds);
+  const finalDocument = new DOMParser().parseFromString(finalXml, 'application/xml');
+  const root = finalDocument.documentElement;
+  if (finalDocument.getElementsByTagName('parsererror').length || root.localName !== 'definitions' || root.namespaceURI !== BPMN_NS) {
+    throw new Error('ИИ вернул некорректный BPMN XML. Диаграмма сохранена без изменений.');
+  }
   return { xml: finalXml, graph: extractBpmnXmlModel(finalXml).graph };
 }
 
@@ -191,6 +227,7 @@ function restoreGeometry(
   newNodeBounds: ReadonlyMap<string, NodeBounds>,
   originalNodeXmlIds: ReadonlyMap<string, string>,
   resizedXmlIds: ReadonlySet<string>,
+  movableXmlIds: ReadonlySet<string>,
 ): string {
   const original = new DOMParser().parseFromString(originalXml, 'application/xml');
   const doc = new DOMParser().parseFromString(mergedXml, 'application/xml');
@@ -200,11 +237,41 @@ function restoreGeometry(
   const originalEdges = new Map(Array.from(original.getElementsByTagNameNS(BPMNDI_NS, 'BPMNEdge')).map(edge => [edge.getAttribute('bpmnElement')!, edge]));
   const existingXmlIds = new Set(originalNodeXmlIds.values());
 
+  // When a new node was inserted immediately before an existing neighbour, push that neighbour
+  // (and a short downstream chain when needed) to the right instead of dropping the new node
+  // onto the old one or displacing unrelated parts of the diagram.
+  const adjustedBounds = new Map<string, NodeBounds>();
+  const newShapeIds = new Set(Array.from(doc.getElementsByTagNameNS(BPMNDI_NS, 'BPMNShape'))
+    .map(shape => shape.getAttribute('bpmnElement')!)
+    .filter(id => !existingXmlIds.has(id)));
+  const reflowSources = new Set(newShapeIds);
+  const sequenceFlows = Array.from(process.getElementsByTagNameNS(BPMN_NS, 'sequenceFlow'));
+  for (let pass = 0; pass < 4; pass += 1) {
+    let moved = false;
+    sequenceFlows.forEach(flow => {
+      const source = flow.getAttribute('sourceRef')!;
+      const target = flow.getAttribute('targetRef')!;
+      if (!reflowSources.has(source) || !movableXmlIds.has(target)) return;
+      const sourceBounds = adjustedBounds.get(source) ?? readBounds(diFor(doc, 'BPMNShape', source));
+      const targetBounds = adjustedBounds.get(target) ?? readBounds(diFor(doc, 'BPMNShape', target));
+      if (!sourceBounds || !targetBounds) return;
+      const nextX = Math.max(targetBounds.x, sourceBounds.x + sourceBounds.width + 60);
+      if (nextX > targetBounds.x) {
+        adjustedBounds.set(target, { ...targetBounds, x: nextX });
+        reflowSources.add(target);
+        moved = true;
+      }
+    });
+    if (!moved) break;
+  }
+
   const finalBounds = new Map<string, NodeBounds>();
   Array.from(doc.getElementsByTagNameNS(BPMNDI_NS, 'BPMNShape')).forEach(shape => {
     const elementId = shape.getAttribute('bpmnElement')!;
     const before = readBounds(originalShapes.get(elementId));
-    if (before) writeBounds(shape, before);
+    const adjusted = adjustedBounds.get(elementId);
+    if (adjusted) writeBounds(shape, adjusted);
+    else if (before && !movableXmlIds.has(elementId)) writeBounds(shape, before);
     else if (!existingXmlIds.has(elementId)) {
       const graphId = newNodeBounds.has(elementId) ? elementId : [...newNodeBounds.keys()].find(id => elementId.startsWith(`${id}_`));
       const placed = graphId ? newNodeBounds.get(graphId) : undefined;
@@ -223,7 +290,8 @@ function restoreGeometry(
     const source = flow.getAttribute('sourceRef')!, target = flow.getAttribute('targetRef')!;
     const before = originalFlows.get(flowId);
     const untouched = before && before.getAttribute('sourceRef') === source && before.getAttribute('targetRef') === target &&
-      !resizedXmlIds.has(source) && !resizedXmlIds.has(target) && originalEdges.has(flowId);
+      !resizedXmlIds.has(source) && !resizedXmlIds.has(target) &&
+      !movableXmlIds.has(source) && !movableXmlIds.has(target) && originalEdges.has(flowId);
     Array.from(edge.getElementsByTagNameNS(DI_NS, 'waypoint')).forEach(remove);
     const label = edge.getElementsByTagNameNS(BPMNDI_NS, 'BPMNLabel')[0] ?? null;
     if (untouched) {

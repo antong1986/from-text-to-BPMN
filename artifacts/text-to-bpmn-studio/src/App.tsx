@@ -544,7 +544,7 @@ function StudioApp(){
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
       const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
-      const applied=result.changed===false?null:applySelectionEditToXml(baselineXml,result.graph);
+      const applied=result.changed===false?null:applySelectionEditToXml(baselineXml,result.graph,selectedElementIds);
       if(!applied||!hasDiagramChanged(baselineXml,applied.xml)){
         // Keep the selection open so the request can be rephrased; never claim a change that did not happen.
         setSelectionError(result.changed===false?result.message:getUiText(sourceLanguage).selectionNoChange);
