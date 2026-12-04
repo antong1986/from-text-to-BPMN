@@ -94,7 +94,7 @@ export interface SelectedElementDescriptor {
 }
 
 export interface BpmnSelectionEditOperation {
-  op: "update" | "insert_between" | "append" | "remove";
+  op: "update" | "insert_between" | "append" | "remove" | "add_xor_branch" | "wrap_parallel";
   id?: string;
   elementName?: string;
   sourceId?: string;
@@ -106,6 +106,28 @@ export interface BpmnSelectionEditOperation {
   gatewayType?: "exclusive" | "parallel";
   eventType?: "catch" | "throw";
   condition?: string;
+  afterId?: string;
+  afterName?: string;
+  nextId?: string;
+  nextName?: string;
+  gatewayName?: string;
+  mainCondition?: string;
+  branchCondition?: string;
+  branchElements?: Array<{
+    type: "end" | "intermediateEvent" | "userTask" | "serviceTask" | "gateway";
+    name: string;
+    gatewayType?: "exclusive" | "parallel";
+    eventType?: "catch" | "throw";
+  }>;
+  elementId?: string;
+  elementIds?: string[];
+  elementNames?: string[];
+  parallelBranches?: Array<{
+    type: "end" | "intermediateEvent" | "userTask" | "serviceTask" | "gateway";
+    name: string;
+    gatewayType?: "exclusive" | "parallel";
+    eventType?: "catch" | "throw";
+  }>;
 }
 
 type SelectionFlowContext = {
@@ -251,6 +273,10 @@ export function validateBpmnSelectionOperations(
       ? `flow:${operation.sourceId}>${operation.targetId}`
       : operation.op === "append"
         ? `append:${operation.sourceId}>${operation.targetId ?? ""}:${operation.name ?? ""}`
+        : operation.op === "add_xor_branch"
+          ? `xor:${operation.afterId}>${operation.nextId}`
+          : operation.op === "wrap_parallel"
+            ? `parallel:${[...(operation.elementIds ?? []), ...(operation.elementId ? [operation.elementId] : [])].join(",")}`
         : `${operation.op}:${operation.id ?? ""}`;
     if (operationKeys.has(key)) return false;
     operationKeys.add(key);
@@ -375,6 +401,49 @@ export function validateBpmnSelectionOperations(
         if (!isExistingConnection && source.type !== "gateway") return false;
       } else if (source.type === "gateway" || outgoingCount > 1) {
         return false;
+      }
+      continue;
+    }
+    if (operation.op === "add_xor_branch") {
+      const afterId = resolveNodeId(operation.afterId, operation.afterName);
+      const nextId = resolveNodeId(operation.nextId, operation.nextName);
+      const isKnownConnection = Boolean(afterId && nextId &&
+        boundaryNodeIds.has(afterId) && boundaryNodeIds.has(nextId) &&
+        original.graph.edges.filter((edge) => edge.from === afterId && edge.to === nextId).length === 1);
+      const canUseLiveSelection = matchesRawSelection(operation.afterId, operation.afterName) &&
+        (matchesRawBoundary(operation.nextId, operation.nextName) ||
+          Boolean(nextId && boundaryNodeIds.has(nextId)));
+      if ((!isKnownConnection && !canUseLiveSelection) ||
+        !operation.gatewayName?.trim() ||
+        !operation.mainCondition?.trim() ||
+        !operation.branchCondition?.trim() ||
+        !operation.branchElements?.length ||
+        operation.branchElements.length > 8 ||
+        operation.branchElements.slice(0, -1).some((element) => element.type === "end")) return false;
+      continue;
+    }
+    if (operation.op === "wrap_parallel") {
+      const ids = operation.elementIds?.length
+        ? operation.elementIds
+        : operation.elementId ? [operation.elementId] : [];
+      if (!ids.length || ids.length > 12 || new Set(ids).size !== ids.length ||
+        !operation.parallelBranches?.length ||
+        operation.parallelBranches.length > 6 ||
+        operation.parallelBranches.some((branch) =>
+          branch.type !== "userTask" && branch.type !== "serviceTask",
+        )) return false;
+      const resolvedIds = ids.map((id, index) => resolveNodeId(id, operation.elementNames?.[index]));
+      const isEntirelySelected = ids.every((id, index) =>
+        (resolvedIds[index] !== undefined && selectedNodeIds.has(resolvedIds[index])) ||
+        matchesRawSelection(id, operation.elementNames?.[index]),
+      );
+      if (!isEntirelySelected) return false;
+      for (let index = 0; index < resolvedIds.length - 1; index++) {
+        const from = resolvedIds[index];
+        const to = resolvedIds[index + 1];
+        if (from && to && !original.graph.edges.some((edge) => edge.from === from && edge.to === to)) {
+          return false;
+        }
       }
       continue;
     }

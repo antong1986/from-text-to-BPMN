@@ -2,6 +2,130 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyBpmnSelectionOperations } from '../src/utils/bpmnSelectionOperations.ts';
 
+const defaultParent = {};
+
+function createNode(id, type, name, x, y, parent = defaultParent) {
+  const size = type.includes('Gateway')
+    ? { width: 50, height: 50 }
+    : type.endsWith('Event')
+      ? { width: 36, height: 36 }
+      : { width: 100, height: 80 };
+  return {
+    id,
+    type,
+    x,
+    y,
+    ...size,
+    parent,
+    incoming: [],
+    outgoing: [],
+    businessObject: {
+      id,
+      name,
+      $type: type,
+      $instanceOf: requested => requested === 'bpmn:FlowNode' ||
+        (requested === 'bpmn:Gateway' && type.includes('Gateway')) ||
+        (requested === 'bpmn:StartEvent' && type === 'bpmn:StartEvent') ||
+        (requested === 'bpmn:EndEvent' && type === 'bpmn:EndEvent'),
+    },
+  };
+}
+
+function createFakeModeler(nodes, edges) {
+  let sequence = 0;
+  const elements = [...nodes];
+  const moveCalls = [];
+  const waypointCalls = [];
+  const attach = (source, target, businessObject, type = 'bpmn:SequenceFlow') => {
+    const connection = {
+      id: businessObject.id ?? `Flow_new_${++sequence}`,
+      type,
+      source,
+      target,
+      parent: source.parent,
+      waypoints: [
+        { x: source.x + source.width, y: source.y + source.height / 2 },
+        { x: target.x, y: target.y + target.height / 2 },
+      ],
+      businessObject: { ...businessObject, $type: type },
+    };
+    source.outgoing.push(connection);
+    target.incoming.push(connection);
+    elements.push(connection);
+    return connection;
+  };
+  for (const [sourceId, targetId, name = ''] of edges) {
+    const source = nodes.find(node => node.id === sourceId);
+    const target = nodes.find(node => node.id === targetId);
+    attach(source, target, { id: `Flow_${sourceId}_${targetId}`, name });
+  }
+
+  const registry = {
+    get: id => elements.find(element => element.id === id),
+    getAll: () => elements,
+  };
+  const factory = {
+    create: (type, attributes = {}) => ({
+      id: `${type}_${++sequence}`,
+      $type: type,
+      ...attributes,
+    }),
+  };
+  const elementFactory = {
+    create: (_kind, attributes) => {
+      const { type, businessObject } = attributes;
+      const node = createNode(
+        businessObject.id,
+        type,
+        businessObject.name ?? '',
+        0,
+        0,
+      );
+      node.businessObject = businessObject;
+      return node;
+    },
+  };
+  const modeling = {
+    createShape: (shape, position, parent) => {
+      Object.assign(shape, position, { parent });
+      elements.push(shape);
+      return shape;
+    },
+    connect: (source, target, attributes) =>
+      attach(source, target, attributes.businessObject, attributes.type),
+    layoutConnection: () => {},
+    updateWaypoints: (connection, waypoints) => {
+      connection.waypoints = waypoints;
+      waypointCalls.push({ connection, waypoints });
+    },
+    moveElements: (shapes, delta) => {
+      moveCalls.push({ shapes: [...shapes], delta });
+      for (const shape of shapes) {
+        shape.x += delta.x;
+        shape.y += delta.y;
+      }
+    },
+    removeConnection: connection => {
+      elements.splice(elements.indexOf(connection), 1);
+      connection.source.outgoing = connection.source.outgoing.filter(item => item !== connection);
+      connection.target.incoming = connection.target.incoming.filter(item => item !== connection);
+    },
+    removeShape: shape => elements.splice(elements.indexOf(shape), 1),
+    updateProperties: (element, properties) => Object.assign(element.businessObject, properties),
+  };
+  const bpmnReplace = { replaceElement: element => element };
+  const modeler = {
+    get: service => ({
+      modeling,
+      elementRegistry: registry,
+      bpmnFactory: factory,
+      elementFactory,
+      bpmnReplace,
+    })[service],
+  };
+  return { modeler, elements, moveCalls, waypointCalls };
+}
+
 test('selection edit resolves a stale element id by its visible BPMN name', () => {
   const element = {
     id: 'Task_current',
@@ -47,4 +171,79 @@ test('selection edit resolves a stale element id by its visible BPMN name', () =
     target: element,
     properties: { name: 'Проверить заявку' },
   }]);
+});
+
+test('XOR branch creates labeled main and lower alternative paths without overlap', () => {
+  const nodes = [
+    createNode('Task_A', 'bpmn:UserTask', 'Проверить заявку', 0, 100),
+    createNode('Task_B', 'bpmn:UserTask', 'Продолжить', 160, 100),
+    createNode('Task_C', 'bpmn:EndEvent', 'Готово', 320, 100),
+    createNode('Task_lower', 'bpmn:UserTask', 'Нижняя ветка', 140, 240),
+  ];
+  const fake = createFakeModeler(nodes, [['Task_A', 'Task_B'], ['Task_B', 'Task_C']]);
+
+  applyBpmnSelectionOperations(fake.modeler, [{
+    op: 'add_xor_branch',
+    afterId: 'Task_A',
+    nextId: 'Task_B',
+    gatewayName: 'Заявка одобрена?',
+    mainCondition: 'Да',
+    branchCondition: 'Нет',
+    branchElements: [{ type: 'end', name: 'Заявка отклонена' }],
+  }]);
+
+  const gateway = fake.elements.find(element => element.businessObject.$type === 'bpmn:ExclusiveGateway');
+  const rejection = fake.elements.find(element => element.businessObject.name === 'Заявка отклонена');
+  const main = fake.elements.find(element =>
+    element.source === gateway && element.target === nodes[1],
+  );
+  const branch = fake.elements.find(element =>
+    element.source === gateway && element.target === rejection,
+  );
+
+  assert.equal(main.businessObject.name, 'Да');
+  assert.equal(branch.businessObject.name, 'Нет');
+  assert.equal(rejection.y, 240);
+  assert.deepEqual(branch.waypoints[0], {
+    x: gateway.x + gateway.width / 2,
+    y: gateway.y + gateway.height,
+  });
+  assert.ok(nodes[1].x >= 320);
+  assert.ok(fake.moveCalls.some(call => call.delta.x >= 160));
+  assert.ok(nodes[3].y > 240);
+});
+
+test('parallel wrapping moves the old branch up and connects new tasks between AND gateways', () => {
+  const nodes = [
+    createNode('Task_A', 'bpmn:UserTask', 'До группы', 0, 100),
+    createNode('Task_B', 'bpmn:UserTask', 'Существующая работа', 160, 100),
+    createNode('Task_C', 'bpmn:EndEvent', 'После группы', 320, 100),
+    createNode('Task_lower', 'bpmn:UserTask', 'Нижний блок', 160, 260),
+  ];
+  const fake = createFakeModeler(nodes, [['Task_A', 'Task_B'], ['Task_B', 'Task_C']]);
+
+  applyBpmnSelectionOperations(fake.modeler, [{
+    op: 'wrap_parallel',
+    elementId: 'Task_B',
+    parallelBranches: [
+      { type: 'userTask', name: 'Отправить уведомление' },
+      { type: 'serviceTask', name: 'Записать аудит' },
+    ],
+  }]);
+
+  const gateways = fake.elements.filter(element =>
+    element.businessObject.$type === 'bpmn:ParallelGateway',
+  );
+  const branches = fake.elements.filter(element =>
+    ['Отправить уведомление', 'Записать аудит'].includes(element.businessObject.name),
+  );
+
+  assert.equal(gateways.length, 2);
+  assert.equal(nodes[1].y, 20);
+  assert.ok(branches.every(branch => branch.y > nodes[1].y + nodes[1].height));
+  assert.ok(branches.every(branch => branch.incoming.some(flow => flow.source === gateways[0])));
+  assert.ok(branches.every(branch => branch.outgoing.some(flow => flow.target === gateways[1])));
+  assert.ok(fake.moveCalls.some(call => call.delta.y === -80));
+  assert.ok(fake.moveCalls.some(call => call.delta.x === 320));
+  assert.ok(nodes[3].y > 260);
 });

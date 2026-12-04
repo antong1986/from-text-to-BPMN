@@ -101,6 +101,48 @@ test('unmatched live selections authorize only operations tied to the submitted 
   ], original, [], selectedElements), false);
 });
 
+test('XOR branch operations target one selected direct connection', async () => {
+  const original = await parseXmlProcessGraph(xml);
+  const { matchedIds } = resolveSelectedElements(original, ['Task_2']);
+  const operation = {
+    op: 'add_xor_branch',
+    afterId: 'Task_2',
+    nextId: 'Task_3',
+    gatewayName: 'Заказ одобрен?',
+    mainCondition: 'Да',
+    branchCondition: 'Нет',
+    branchElements: [{ type: 'end', name: 'Заказ отклонён' }],
+  };
+
+  assert.equal(validateBpmnSelectionOperations([operation], original, matchedIds), true);
+  assert.equal(validateBpmnSelectionOperations([{
+    ...operation,
+    afterId: 'Start_1',
+    nextId: 'Task_1',
+  }], original, matchedIds), false);
+});
+
+test('parallel wrapping is limited to selected sequential elements and task branches', async () => {
+  const original = await parseXmlProcessGraph(xml);
+  const { matchedIds } = resolveSelectedElements(original, ['Task_2']);
+  const operation = {
+    op: 'wrap_parallel',
+    elementIds: ['Task_2'],
+    elementNames: ['Проверить заказ'],
+    parallelBranches: [{ type: 'serviceTask', name: 'Записать аудит' }],
+  };
+
+  assert.equal(validateBpmnSelectionOperations([operation], original, matchedIds), true);
+  assert.equal(validateBpmnSelectionOperations([{
+    ...operation,
+    elementIds: ['Task_1'],
+  }], original, matchedIds), false);
+  assert.equal(validateBpmnSelectionOperations([{
+    ...operation,
+    parallelBranches: [{ type: 'end', name: 'Завершить' }],
+  }], original, matchedIds), false);
+});
+
 test('selection model response parses atomic operations rather than a complete graph', () => {
   const parsed = parseBpmnSelectionEdit(JSON.stringify({
     operations: [{ op: 'insert_between', sourceId: 'Task_1', targetId: 'Task_2', type: 'serviceTask', name: 'Записать аудит' }],
@@ -109,6 +151,32 @@ test('selection model response parses atomic operations rather than a complete g
   const response = EditBpmnSelectionResponse.parse(parsed);
   assert.equal(response.operations[0].op, 'insert_between');
   assert.equal('graph' in response, false);
+});
+
+test('selection response validates the structural XOR and parallel operations', () => {
+  const parsed = parseBpmnSelectionEdit(JSON.stringify({
+    operations: [
+      {
+        op: 'add_xor_branch',
+        afterId: 'Task_1',
+        nextId: 'Task_2',
+        gatewayName: 'Заявка одобрена?',
+        mainCondition: 'Да',
+        branchCondition: 'Нет',
+        branchElements: [{ type: 'end', name: 'Отказать' }],
+      },
+      {
+        op: 'wrap_parallel',
+        elementId: 'Task_2',
+        parallelBranches: [{ type: 'userTask', name: 'Отправить уведомление' }],
+      },
+    ],
+    message: 'Добавил ветвление.',
+  }));
+  const response = EditBpmnSelectionResponse.parse(parsed);
+
+  assert.equal(response.operations[0].op, 'add_xor_branch');
+  assert.equal(response.operations[1].op, 'wrap_parallel');
 });
 
 test('selection response accepts elementId aliases from the model', () => {

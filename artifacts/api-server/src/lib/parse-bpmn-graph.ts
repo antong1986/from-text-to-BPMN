@@ -52,7 +52,8 @@ export function parseBpmnSelectionEdit(text: string): { operations: unknown; mes
     ? parsed.operations.map((operation) => {
         if (!operation || typeof operation !== "object" || Array.isArray(operation)) return operation;
         const item = operation as Record<string, unknown>;
-        return typeof item.id === "string" || typeof item.elementId !== "string"
+        const supportsElementIdAlias = item.op === "update" || item.op === "remove";
+        return !supportsElementIdAlias || typeof item.id === "string" || typeof item.elementId !== "string"
           ? item
           : { ...item, id: item.elementId };
       })

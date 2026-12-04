@@ -299,7 +299,103 @@ export interface BpmnSelectionRemoveOperation {
   elementName?: string;
 }
 
-export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation;
+export type BpmnSelectionAddXorBranchOperationOp = typeof BpmnSelectionAddXorBranchOperationOp[keyof typeof BpmnSelectionAddXorBranchOperationOp];
+
+
+export const BpmnSelectionAddXorBranchOperationOp = {
+  add_xor_branch: 'add_xor_branch',
+} as const;
+
+export type BpmnSelectionNewElementType = typeof BpmnSelectionNewElementType[keyof typeof BpmnSelectionNewElementType];
+
+
+export const BpmnSelectionNewElementType = {
+  end: 'end',
+  intermediateEvent: 'intermediateEvent',
+  userTask: 'userTask',
+  serviceTask: 'serviceTask',
+  gateway: 'gateway',
+} as const;
+
+export type BpmnSelectionNewElementGatewayType = typeof BpmnSelectionNewElementGatewayType[keyof typeof BpmnSelectionNewElementGatewayType];
+
+
+export const BpmnSelectionNewElementGatewayType = {
+  exclusive: 'exclusive',
+  parallel: 'parallel',
+} as const;
+
+export type BpmnSelectionNewElementEventType = typeof BpmnSelectionNewElementEventType[keyof typeof BpmnSelectionNewElementEventType];
+
+
+export const BpmnSelectionNewElementEventType = {
+  catch: 'catch',
+  throw: 'throw',
+} as const;
+
+export interface BpmnSelectionNewElement {
+  type: BpmnSelectionNewElementType;
+  name: string;
+  gatewayType?: BpmnSelectionNewElementGatewayType;
+  eventType?: BpmnSelectionNewElementEventType;
+}
+
+export interface BpmnSelectionAddXorBranchOperation {
+  op: BpmnSelectionAddXorBranchOperationOp;
+  afterId: string;
+  afterName?: string;
+  nextId: string;
+  nextName?: string;
+  gatewayName: string;
+  mainCondition: string;
+  branchCondition: string;
+  /**
+     * @minItems 1
+     * @maxItems 8
+     */
+  branchElements: BpmnSelectionNewElement[];
+}
+
+export type BpmnSelectionWrapParallelOperationOp = typeof BpmnSelectionWrapParallelOperationOp[keyof typeof BpmnSelectionWrapParallelOperationOp];
+
+
+export const BpmnSelectionWrapParallelOperationOp = {
+  wrap_parallel: 'wrap_parallel',
+} as const;
+
+export type BpmnSelectionParallelBranchType = typeof BpmnSelectionParallelBranchType[keyof typeof BpmnSelectionParallelBranchType];
+
+
+export const BpmnSelectionParallelBranchType = {
+  userTask: 'userTask',
+  serviceTask: 'serviceTask',
+} as const;
+
+export interface BpmnSelectionParallelBranch {
+  type: BpmnSelectionParallelBranchType;
+  name: string;
+}
+
+export interface BpmnSelectionWrapParallelOperation {
+  op: BpmnSelectionWrapParallelOperationOp;
+  /** One selected element to wrap. */
+  elementId?: string;
+  /**
+     * Selected sequential elements to wrap, in diagram order.
+     * @minItems 1
+     * @maxItems 12
+     */
+  elementIds?: string[];
+  /** Visible names corresponding to elementIds, used as a lookup fallback. */
+  elementNames?: string[];
+  /**
+     * @minItems 1
+     * @maxItems 6
+     */
+  parallelBranches: BpmnSelectionParallelBranch[];
+}
+
+export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation | BpmnSelectionAddXorBranchOperation | BpmnSelectionWrapParallelOperation;
 
 export interface BpmnSelectionEditResponse {
   operations: BpmnSelectionOperation[];

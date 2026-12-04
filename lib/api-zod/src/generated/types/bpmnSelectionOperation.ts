@@ -5,9 +5,11 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BpmnSelectionAddXorBranchOperation } from './bpmnSelectionAddXorBranchOperation';
 import type { BpmnSelectionAppendOperation } from './bpmnSelectionAppendOperation';
 import type { BpmnSelectionInsertBetweenOperation } from './bpmnSelectionInsertBetweenOperation';
 import type { BpmnSelectionRemoveOperation } from './bpmnSelectionRemoveOperation';
 import type { BpmnSelectionUpdateOperation } from './bpmnSelectionUpdateOperation';
+import type { BpmnSelectionWrapParallelOperation } from './bpmnSelectionWrapParallelOperation';
 
-export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation;
+export type BpmnSelectionOperation = BpmnSelectionUpdateOperation | BpmnSelectionInsertBetweenOperation | BpmnSelectionAppendOperation | BpmnSelectionRemoveOperation | BpmnSelectionAddXorBranchOperation | BpmnSelectionWrapParallelOperation;

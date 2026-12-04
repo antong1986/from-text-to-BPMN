@@ -180,6 +180,14 @@ export const EditBpmnSelectionBody = zod.object({
   "prompt": zod.string().min(1)
 })
 
+export const editBpmnSelectionResponseOperationsItemFiveBranchElementsMax = 8;
+
+export const editBpmnSelectionResponseOperationsItemSixElementIdsMax = 12;
+
+export const editBpmnSelectionResponseOperationsItemSixParallelBranchesMax = 6;
+
+
+
 export const EditBpmnSelectionResponse = zod.object({
   "operations": zod.array(zod.union([zod.object({
   "op": zod.enum(['update']),
@@ -216,6 +224,30 @@ export const EditBpmnSelectionResponse = zod.object({
   "op": zod.enum(['remove']),
   "id": zod.string(),
   "elementName": zod.string().optional().describe('Existing visible name for frontend fallback lookup when id is stale.')
+}),zod.object({
+  "op": zod.enum(['add_xor_branch']),
+  "afterId": zod.string(),
+  "afterName": zod.string().optional(),
+  "nextId": zod.string(),
+  "nextName": zod.string().optional(),
+  "gatewayName": zod.string(),
+  "mainCondition": zod.string(),
+  "branchCondition": zod.string(),
+  "branchElements": zod.array(zod.object({
+  "type": zod.enum(['end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
+  "name": zod.string(),
+  "gatewayType": zod.enum(['exclusive', 'parallel']).optional(),
+  "eventType": zod.enum(['catch', 'throw']).optional()
+})).min(1).max(editBpmnSelectionResponseOperationsItemFiveBranchElementsMax)
+}),zod.object({
+  "op": zod.enum(['wrap_parallel']),
+  "elementId": zod.string().optional().describe('One selected element to wrap.'),
+  "elementIds": zod.array(zod.string()).min(1).max(editBpmnSelectionResponseOperationsItemSixElementIdsMax).optional().describe('Selected sequential elements to wrap, in diagram order.'),
+  "elementNames": zod.array(zod.string()).optional().describe('Visible names corresponding to elementIds, used as a lookup fallback.'),
+  "parallelBranches": zod.array(zod.object({
+  "type": zod.enum(['userTask', 'serviceTask']),
+  "name": zod.string()
+})).min(1).max(editBpmnSelectionResponseOperationsItemSixParallelBranchesMax)
 })])),
   "message": zod.string()
 })

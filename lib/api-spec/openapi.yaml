@@ -653,6 +653,8 @@ components:
         - $ref: "#/components/schemas/BpmnSelectionInsertBetweenOperation"
         - $ref: "#/components/schemas/BpmnSelectionAppendOperation"
         - $ref: "#/components/schemas/BpmnSelectionRemoveOperation"
+        - $ref: "#/components/schemas/BpmnSelectionAddXorBranchOperation"
+        - $ref: "#/components/schemas/BpmnSelectionWrapParallelOperation"
       discriminator:
         propertyName: op
         mapping:
@@ -660,6 +662,8 @@ components:
           insert_between: "#/components/schemas/BpmnSelectionInsertBetweenOperation"
           append: "#/components/schemas/BpmnSelectionAppendOperation"
           remove: "#/components/schemas/BpmnSelectionRemoveOperation"
+          add_xor_branch: "#/components/schemas/BpmnSelectionAddXorBranchOperation"
+          wrap_parallel: "#/components/schemas/BpmnSelectionWrapParallelOperation"
     BpmnSelectionUpdateOperation:
       type: object
       properties:
@@ -757,6 +761,85 @@ components:
           type: string
           description: Existing visible name for frontend fallback lookup when id is stale.
       required: [op, id]
+    BpmnSelectionNewElement:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [end, intermediateEvent, userTask, serviceTask, gateway]
+        name:
+          type: string
+        gatewayType:
+          type: string
+          enum: [exclusive, parallel]
+        eventType:
+          type: string
+          enum: [catch, throw]
+      required: [type, name]
+    BpmnSelectionParallelBranch:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [userTask, serviceTask]
+        name:
+          type: string
+      required: [type, name]
+    BpmnSelectionAddXorBranchOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [add_xor_branch]
+        afterId:
+          type: string
+        afterName:
+          type: string
+        nextId:
+          type: string
+        nextName:
+          type: string
+        gatewayName:
+          type: string
+        mainCondition:
+          type: string
+        branchCondition:
+          type: string
+        branchElements:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/BpmnSelectionNewElement"
+      required: [op, afterId, nextId, gatewayName, mainCondition, branchCondition, branchElements]
+    BpmnSelectionWrapParallelOperation:
+      type: object
+      properties:
+        op:
+          type: string
+          enum: [wrap_parallel]
+        elementId:
+          type: string
+          description: One selected element to wrap.
+        elementIds:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            type: string
+          description: Selected sequential elements to wrap, in diagram order.
+        elementNames:
+          type: array
+          items:
+            type: string
+          description: Visible names corresponding to elementIds, used as a lookup fallback.
+        parallelBranches:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/BpmnSelectionParallelBranch"
+      required: [op, parallelBranches]
     BpmnSelectedElement:
       type: object
       properties:
