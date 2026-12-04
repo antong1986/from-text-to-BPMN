@@ -654,6 +654,9 @@ components:
           $ref: "#/components/schemas/BpmnGraph"
         message:
           type: string
+        changed:
+          type: boolean
+          description: False when the model returned the diagram without any structural change.
       required: [graph, message]
     BpmnSpecInput:
       type: object

@@ -60,6 +60,13 @@ function getAiBaseUrl(): string {
   return (process.env.AI_BASE_URL || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");
 }
 
+/** Shown instead of the model's own summary when it claimed a change but returned the same diagram. */
+function noChangeMessage(language: string): string {
+  return language === "ru"
+    ? "ИИ не внёс изменений в диаграмму. Сформулируйте запрос конкретнее, например укажите, после какого шага что добавить."
+    : "The AI did not change the diagram. Please make the request more specific, e.g. which step to add after which.";
+}
+
 function getAiModelName(): string {
   return process.env.AI_MODEL_NAME || DEFAULT_AI_MODEL_NAME;
 }
@@ -421,7 +428,8 @@ router.post("/refine", checkBPMNLimits, async (req, res): Promise<void> => {
     return;
   }
   if (refinementIssue === "unchanged") {
-    res.json({ ...output.data, message: validatorMessage });
+    req.log.warn({ model: getAiModelName(), modelMessage: output.data.message }, "Refinement returned an unchanged graph");
+    res.json({ graph: previousGraph, message: noChangeMessage(sourceLanguage), changed: false });
     return;
   }
 
@@ -429,7 +437,7 @@ router.post("/refine", checkBPMNLimits, async (req, res): Promise<void> => {
     sendPaymentRequired(res, req.bpmnLimitMode);
     return;
   }
-  res.json({ ...output.data, message: validatorMessage });
+  res.json({ ...output.data, message: validatorMessage, changed: true });
 });
 
 router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> => {
@@ -523,7 +531,8 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     : output.data.message;
   if ("issue" in bounded) {
     if (bounded.issue === "unchanged") {
-      res.json({ graph: original.graph, message });
+      req.log.warn({ model: getAiModelName(), modelMessage: output.data.message }, "Selection edit returned an unchanged graph");
+      res.json({ graph: original.graph, message: noChangeMessage(sourceLanguage), changed: false });
       return;
     }
     res.status(422).json({
@@ -541,7 +550,7 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     sendPaymentRequired(res, req.bpmnLimitMode);
     return;
   }
-  res.json(RefineBpmnResponse.parse({ graph: bounded.graph, message }));
+  res.json(RefineBpmnResponse.parse({ graph: bounded.graph, message, changed: true }));
 });
 
 router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> => {

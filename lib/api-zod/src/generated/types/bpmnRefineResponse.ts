@@ -10,4 +10,6 @@ import type { BpmnGraph } from './bpmnGraph';
 export interface BpmnRefineResponse {
   graph: BpmnGraph;
   message: string;
+  /** False when the model returned the diagram without any structural change. */
+  changed?: boolean;
 }

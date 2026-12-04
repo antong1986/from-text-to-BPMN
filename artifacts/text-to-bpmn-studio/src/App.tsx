@@ -64,6 +64,20 @@ function getErrorText(error: unknown): string | null {
   return null;
 }
 
+/** Structural comparison (nodes, types, names, flows) so formatting-only differences do not count as a change. */
+function hasDiagramChanged(beforeXml: string, afterXml: string): boolean {
+  if (beforeXml === afterXml) return false;
+  const signature = (xml: string) => {
+    const { graph, nodeXmlIds } = extractBpmnXmlModel(xml);
+    const xmlId = (id: string) => nodeXmlIds.get(id) ?? id;
+    return JSON.stringify({
+      nodes: graph.nodes.map(node => [xmlId(node.id), node.type, node.name, node.gatewayType ?? '', node.eventType ?? '']).sort(),
+      edges: graph.edges.map(edge => `${xmlId(edge.from)}>${xmlId(edge.to)}:${edge.condition ?? ''}`).sort(),
+    });
+  };
+  try { return signature(beforeXml) !== signature(afterXml); } catch { return true; }
+}
+
 function refinementErrorMessage(error: unknown, language: Language): string {
   const message = getErrorText(error);
   return message
@@ -167,7 +181,6 @@ function StudioApp(){
   const [selectionAnchor,setSelectionAnchor]=useState<SelectionAnchor|null>(null);
   const [selectionError,setSelectionError]=useState('');
   const [isSelectionPending,setIsSelectionPending]=useState(false);
-  const [preserveViewportVersion,setPreserveViewportVersion]=useState(-1);
   const selectionRequestId=useRef(0);
   const uploadDocument=useUploadDocument();
   const busy=isGenerating;
@@ -461,9 +474,14 @@ function StudioApp(){
         graph:baselineGraph,
       }});
       if(requestId!==replyRequestId.current)return;
-       const updatedGraph=parseGeneratedGraph(result.graph);
+      const updatedGraph=parseGeneratedGraph(result.graph);
       const mergedGraph=mergeRefinementGraphs(baselineGraph,updatedGraph);
-      const updatedXml=mergeRefinementXml(baselineXml,baselineModel,updatedGraph);
+      const updatedXml=result.changed===false?baselineXml:mergeRefinementXml(baselineXml,baselineModel,updatedGraph);
+      if(!hasDiagramChanged(baselineXml,updatedXml)){
+        setRollbackSnapshot(null);
+        setChatMessages(v=>[...v,{sender:'ai',text:result.changed===false?result.message:getUiText(sourceLanguage).selectionNoChange}]);
+        return;
+      }
       setGraph(mergedGraph);replaceDiagramXml(updatedXml);
       setChatMessages(v=>[...v,{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
@@ -526,7 +544,13 @@ function StudioApp(){
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
       const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
-      const applied=applySelectionEditToXml(baselineXml,result.graph);
+      const applied=result.changed===false?null:applySelectionEditToXml(baselineXml,result.graph);
+      if(!applied||!hasDiagramChanged(baselineXml,applied.xml)){
+        // Keep the selection open so the request can be rephrased; never claim a change that did not happen.
+        setSelectionError(result.changed===false?result.message:getUiText(sourceLanguage).selectionNoChange);
+        setIsSelectionPending(false);
+        return;
+      }
       setRollbackSnapshot({
         graph:{nodes:baselineGraph.nodes.map(node=>({...node})),edges:baselineGraph.edges.map(edge=>({...edge}))},
         xml:baselineXml,
@@ -536,7 +560,6 @@ function StudioApp(){
         sqlSchema,
       });
       setGraph(applied.graph);
-      setPreserveViewportVersion(diagramImportVersion+1);
       replaceDiagramXml(applied.xml);
       setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
@@ -753,7 +776,6 @@ function StudioApp(){
           onRegisterXmlFlush={registerDiagramXmlFlush}
           selectionMode={isSelectionMode}
           highlightedIds={selectedElementIds}
-          preserveViewportVersion={preserveViewportVersion}
           onSelectionComplete={handleSelectionComplete}
         />
         {selectedElementIds.length>0&&createPortal(<SelectionPromptPopover

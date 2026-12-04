@@ -84,6 +84,9 @@ export default function BPMNViewer({
   const preserveViewportVersionRef = useRef(preserveViewportVersion);
   preserveViewportVersionRef.current=preserveViewportVersion;
   incomingXml.current=xml;
+  // Last XML the modeler imported or exported; any other incoming xml string must be re-imported.
+  const modelerXml = useRef<string|null>(null);
+  const [syncTick,setSyncTick] = useState(0);
   languageRef.current=language;
   onXmlChangeRef.current=onXmlChange;
   onRegisterXmlFlushRef.current=onRegisterXmlFlush;
@@ -108,7 +111,7 @@ export default function BPMNViewer({
       await importPromise.current;
       const result=await instance.saveXML({format:true});
       const savedXml=result.xml??incomingXml.current;
-      if(result.xml)onXmlChangeRef.current(result.xml);
+      if(result.xml){modelerXml.current=result.xml;onXmlChangeRef.current(result.xml);}
       return savedXml;
     };
     onRegisterXmlFlushRef.current(flushXml);
@@ -120,6 +123,7 @@ export default function BPMNViewer({
         try {
           const result=await instance.saveXML({format:true});
           if(requestId!==exportRequestId.current||importing.current||!result.xml)return;
+          modelerXml.current=result.xml;
           onXmlChangeRef.current(result.xml);
         } catch(error) {
           console.error('Не удалось сохранить изменения диаграммы:',error);
@@ -212,7 +216,9 @@ export default function BPMNViewer({
         try { previousViewbox=modeler.current.get<CanvasApi>('canvas').viewbox(); } catch { previousViewbox=null; }
       }
       try {
-        await modeler.current.importXML(incomingXml.current);
+        const nextXml=incomingXml.current;
+        modelerXml.current=nextXml;
+        await modeler.current.importXML(nextXml);
         if(disposed)return;
         setRenderError(false);
         const canvas=modeler.current.get<CanvasApi>('canvas');
@@ -227,7 +233,12 @@ export default function BPMNViewer({
     importPromise.current=render();
     void importPromise.current;
     return ()=>{disposed=true;};
-  },[importVersion]);
+  },[importVersion,syncTick]);
+  // Safety net: if the parent passes a new XML string without bumping importVersion, redraw the canvas anyway.
+  useEffect(()=>{
+    if(!modelerReady||modelerXml.current===null||xml===modelerXml.current)return;
+    setSyncTick(tick=>tick+1);
+  },[xml,modelerReady]);
   // Elements currently outlined: the live marquee result while dragging, otherwise the confirmed selection.
   const outlinedIds=selectionMode&&liveSelection.length?liveSelection:highlightedIds;
   const outlinedKey=outlinedIds.join('|');

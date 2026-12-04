@@ -154,7 +154,8 @@ export const RefineBpmnResponse = zod.object({
   "condition": zod.string().optional()
 }))
 }),
-  "message": zod.string()
+  "message": zod.string(),
+  "changed": zod.boolean().optional().describe('False when the model returned the diagram without any structural change.')
 })
 
 
@@ -192,7 +193,8 @@ export const EditBpmnSelectionResponse = zod.object({
   "condition": zod.string().optional()
 }))
 }),
-  "message": zod.string()
+  "message": zod.string(),
+  "changed": zod.boolean().optional().describe('False when the model returned the diagram without any structural change.')
 })
 
 

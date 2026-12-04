@@ -141,6 +141,8 @@ export interface BpmnSelectionEditInput {
 export interface BpmnRefineResponse {
   graph: BpmnGraph;
   message: string;
+  /** False when the model returned the diagram without any structural change. */
+  changed?: boolean;
 }
 
 export interface BpmnSpecInput {
