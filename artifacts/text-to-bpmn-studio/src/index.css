@@ -173,7 +173,7 @@ button:disabled { cursor: not-allowed; }
 .canvas-heading { display:flex; align-items:center; gap:12px; }
 .canvas-import-control { position:relative; flex:0 0 auto; width:max-content; }
 .canvas-import-btn { flex:0 0 auto; }
-.canvas-import-menu { right:auto; left:0; box-sizing:border-box; width:100%; }
+.canvas-import-control .canvas-import-menu { right:auto; left:0; box-sizing:border-box; width:100%; }
 .canvas-import-error { position:absolute; z-index:6; top:14px; left:50%; max-width:min(520px,calc(100% - 32px)); transform:translateX(-50%); padding:9px 12px; border:1px solid #e6c8c0; border-radius:9px; background:#fff6f3; color:#915347; font-size:11px; box-shadow:0 4px 14px #3a29200e; }
 .canvas-icon { width:34px; height:34px; display:grid; place-items:center; border:1px solid #d8e0dd; border-radius:10px; color:#377d71; background:#f7faf8; font:14px var(--app-font-mono); }
 .canvas-title { font:700 15px var(--app-font-display); letter-spacing:-.3px; }
