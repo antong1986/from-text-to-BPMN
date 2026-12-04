@@ -737,7 +737,7 @@ export const getGenerateSpecUrl = () => {
 }
 
 /**
- * @summary Generate a technical specification from a BPMN graph
+ * @summary Generate a technical specification from the current BPMN diagram
  */
 export const generateSpec = async (bpmnSpecInput: BpmnSpecInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnSpecResponse> => {
 
@@ -803,7 +803,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type GenerateSpecMutationVariables = {data: BodyType<BpmnSpecInput>}
 
     /**
- * @summary Generate a technical specification from a BPMN graph
+ * @summary Generate a technical specification from the current BPMN diagram
  */
 export const useGenerateSpec = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateSpec>>, TError,GenerateSpecMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

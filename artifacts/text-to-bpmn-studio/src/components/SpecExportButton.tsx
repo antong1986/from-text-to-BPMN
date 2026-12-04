@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileText, ChevronDown, X } from 'lucide-react';
 import { useGenerateSpec } from '@workspace/api-client-react';
-import { extractGraphFromXml } from '../utils/bpmnBuilder';
 import { buildDocxFromMarkdown } from '../utils/exportDocx';
 import { downloadFile } from '../utils/downloadFile';
 
@@ -23,8 +22,7 @@ export default function SpecExportButton({xml,sourceDescription,disabled,languag
   const download=async(format:'md'|'docx')=>{
     setOpen(false);setError(false);
     try{
-      const graph=extractGraphFromXml(xml);
-      const response=await specMutation.mutateAsync({data:{graph,sourceDescription}});
+      const response=await specMutation.mutateAsync({data:{xml,sourceDescription}});
       if(!response.spec)throw new Error('Server returned an empty specification.');
       if(format==='md')downloadFile(response.spec,'text/markdown;charset=UTF-8','tech-spec.md');
       else {

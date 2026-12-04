@@ -262,7 +262,7 @@ paths:
     post:
       operationId: generateSpec
       tags: [text-to-bpmn]
-      summary: Generate a technical specification from a BPMN graph
+      summary: Generate a technical specification from the current BPMN diagram
       requestBody:
         required: true
         content:
@@ -761,7 +761,22 @@ components:
           description: False when the model returned the diagram without any structural change.
       required: [graph, message]
     BpmnSpecInput:
+      oneOf:
+        - $ref: "#/components/schemas/BpmnSpecXmlInput"
+        - $ref: "#/components/schemas/BpmnSpecGraphInput"
+    BpmnSpecXmlInput:
       type: object
+      properties:
+        xml:
+          type: string
+          minLength: 1
+        sourceDescription:
+          type: string
+          description: Original process description, used to match the specification language.
+      required: [xml]
+    BpmnSpecGraphInput:
+      type: object
+      description: Legacy graph input retained for API compatibility.
       properties:
         graph:
           $ref: "#/components/schemas/BpmnGraph"

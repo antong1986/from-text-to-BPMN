@@ -297,11 +297,23 @@ export interface BpmnRefineResponse {
   changed?: boolean;
 }
 
-export interface BpmnSpecInput {
+export interface BpmnSpecXmlInput {
+  /** @minLength 1 */
+  xml: string;
+  /** Original process description, used to match the specification language. */
+  sourceDescription?: string;
+}
+
+/**
+ * Legacy graph input retained for API compatibility.
+ */
+export interface BpmnSpecGraphInput {
   graph: BpmnGraph;
   /** Original process description, used to match the specification language. */
   sourceDescription?: string;
 }
+
+export type BpmnSpecInput = BpmnSpecXmlInput | BpmnSpecGraphInput;
 
 export interface BpmnSpecResponse {
   spec: string;

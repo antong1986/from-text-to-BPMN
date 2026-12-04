@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import multer from "multer";
 import { fetchWithRetry } from "../lib/fetch-with-retry";
 import { BPMN_RESPONSE_FORMAT } from "../lib/bpmn-response-format";
-import { getRefinementIssue } from "../lib/bpmn-refinement";
+import { getRefinementIssue, type RefinementGraph } from "../lib/bpmn-refinement";
 import { parseBpmnGraph, parseBpmnRefinement, parseBpmnSelectionEdit } from "../lib/parse-bpmn-graph";
 import { extractAndFilterText } from "../lib/document-preparser";
 import {
@@ -550,13 +550,25 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
 router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> => {
   const input = GenerateSpecBody.safeParse(req.body);
   if (!input.success) {
-    res.status(400).json({ error: "A valid BPMN graph is required." });
+    res.status(400).json({ error: "A BPMN XML document or graph is required." });
     return;
   }
 
+  let graph: RefinementGraph;
+  if ("xml" in input.data) {
+    try {
+      graph = (await parseXmlProcessGraph(input.data.xml)).graph;
+    } catch {
+      res.status(400).json({ error: "A valid BPMN XML document is required." });
+      return;
+    }
+  } else {
+    graph = input.data.graph;
+  }
+
   const graphLanguageSource = [
-    ...input.data.graph.nodes.map((node) => node.name),
-    ...input.data.graph.edges.map((edge) => edge.condition ?? ""),
+    ...graph.nodes.map((node) => node.name),
+    ...graph.edges.map((edge) => edge.condition ?? ""),
   ].join("\n");
   const sourceLanguage = detectBpmnSourceLanguage(
     input.data.sourceDescription?.trim() || graphLanguageSource,
@@ -570,7 +582,7 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
       },
       {
         role: "user",
-        content: `JSON-граф процесса:\n${JSON.stringify(input.data.graph, null, 2)}`,
+        content: `JSON-граф процесса:\n${JSON.stringify(graph, null, 2)}`,
       },
     ],
     req,

@@ -5,10 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { BpmnGraph } from './bpmnGraph';
+import type { BpmnSpecGraphInput } from './bpmnSpecGraphInput';
+import type { BpmnSpecXmlInput } from './bpmnSpecXmlInput';
 
-export interface BpmnSpecInput {
-  graph: BpmnGraph;
-  /** Original process description, used to match the specification language. */
-  sourceDescription?: string;
-}
+export type BpmnSpecInput = BpmnSpecXmlInput | BpmnSpecGraphInput;
