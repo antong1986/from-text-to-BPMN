@@ -260,6 +260,11 @@ function StudioApp(){
   useEffect(()=>{messageEnd.current?.scrollIntoView({behavior:'smooth'});},[chatMessages]);
   useEffect(()=>{void refreshAuth();},[refreshAuth]);
   useEffect(()=>{
+    if(!diagramImportError)return;
+    const timeout=window.setTimeout(()=>setDiagramImportError(''),3000);
+    return()=>window.clearTimeout(timeout);
+  },[diagramImportError]);
+  useEffect(()=>{
     if(!isPaymentMenuOpen)return;
     const onPointerDown=(event:PointerEvent)=>{
       if(event.target instanceof Node&&!paymentMenuRef.current?.contains(event.target))setIsPaymentMenuOpen(false);
