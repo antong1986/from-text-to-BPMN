@@ -5,3 +5,4 @@
 - [BPMN DI waypoint serialization](bpmn-di-waypoint-serialization.md) — bpmn-moddle uses `dc:Point` for waypoints; normalize serialized XML before strict validation.
 - [SVG import testing](svg-import-testing.md) — test SVG import against a real bpmn-js saveSVG export, not hand-written SVG fixtures.
 - [Premium payment options](premium-payment-options.md) — keep AAIO for RUB/Russian cards and offer Lemon Squeezy for international USD payments.
+- [Selection edit geometry](selection-edit-geometry.md) — selection-scoped AI edits must keep original shape bounds/waypoints; generic merge re-layout moves things.
