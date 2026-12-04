@@ -23,6 +23,7 @@ export * from './bpmnNodeGatewayType';
 export * from './bpmnNodeType';
 export * from './bpmnRefineInput';
 export * from './bpmnRefineResponse';
+export * from './bpmnSelectionEditInput';
 export * from './bpmnSpecInput';
 export * from './bpmnSpecResponse';
 export * from './bpmnXmlGenerateInput';

@@ -118,6 +118,18 @@ export interface DocumentUploadResponse {
   graph: BpmnGraph;
 }
 
+export interface BpmnSelectionEditInput {
+  /**
+     * Full current BPMN XML from the canvas.
+     * @minLength 1
+     */
+  xml: string;
+  /** @minItems 1 */
+  selectedElementIds: string[];
+  /** @minLength 1 */
+  prompt: string;
+}
+
 export interface BpmnRefineResponse {
   graph: BpmnGraph;
   message: string;

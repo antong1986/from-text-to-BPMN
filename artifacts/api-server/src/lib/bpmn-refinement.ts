@@ -28,7 +28,7 @@ function canonicalGraph(graph: RefinementGraph): string {
   });
 }
 
-function hasValidGatewayStructure(graph: RefinementGraph): boolean {
+export function hasValidGatewayStructure(graph: RefinementGraph): boolean {
   const nodes = new Map(graph.nodes.map((node) => [node.id,node]));
   const incoming = new Map<string,Array<{from:string;to:string;condition?:string}>>();
   const outgoing = new Map<string,Array<{from:string;to:string;condition?:string}>>();

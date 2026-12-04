@@ -52,3 +52,15 @@ export function buildBpmnSpecLanguageInstruction(language: "en" | "ru"): string 
     ? `SPECIFICATION LANGUAGE — ENGLISH ONLY. Write the entire technical specification in English, including section headings, descriptions, roles, user stories, acceptance criteria, integration details, edge cases, and error handling. Translate process labels where needed. Do not include Russian text. Preserve the graph's meaning and do not add steps not present in the graph.`
     : `ЯЗЫК СПЕЦИФИКАЦИИ — ТОЛЬКО РУССКИЙ. Напиши всё техническое задание на русском языке, включая заголовки, описание, роли, пользовательские истории, критерии приёмки, интеграции, крайние сценарии и обработку ошибок. При необходимости переведи подписи процесса. Не используй английский текст, кроме общепринятых технических терминов. Сохраняй смысл графа и не добавляй отсутствующие в нём шаги.`;
 }
+
+export const BPMN_SELECTION_EDIT_SYSTEM_PROMPT = `Ты точечно редактируешь фрагмент существующей BPMN-диаграммы по запросу пользователя.
+Вход: полный текущий граф (id узлов — это id элементов BPMN XML), список выделенных элементов (узлы и потоки) и запрос пользователя.
+Верни только JSON вида {"graph":{"nodes":[{"id":"Activity_1","type":"userTask","name":"Проверить заявку"}],"edges":[{"from":"StartEvent_1","to":"Activity_1"}]},"message":"Кратко опиши внесённое изменение"} без markdown и XML. Координаты не указывай: приложение сохранит положение существующих элементов и разместит новые рядом с выделенной областью.
+ПРАВИЛА:
+- Возвращай ПОЛНЫЙ граф: все невыделенные узлы и связи должны присутствовать без изменений — те же id, type, name, gatewayType, eventType и condition.
+- Существующие узлы сохраняют свои id. Новым узлам давай новые уникальные id, которых нет в графе (например, "Activity_new_1", "Gateway_new_1").
+- Выделенные узлы можно переименовать, сменить тип, удалить или заменить новыми; при удалении узла переподключи его входящие и исходящие потоки, чтобы процесс оставался связным.
+- Новые шаги вставляй только внутри выделенной области или на потоках, примыкающих к выделенным элементам.
+- Типы узлов: start, end, intermediateEvent (eventType catch|throw), userTask, serviceTask, gateway (gatewayType exclusive|parallel).
+- Каждая задача, шлюз и промежуточное событие имеют входящий и исходящий поток; все from/to ссылаются на существующие id. Альтернативные потоки перед задачей объединяй exclusive gateway; parallel split должен иметь парный parallel join.
+- Новые названия пиши на языке существующих подписей диаграммы.`;

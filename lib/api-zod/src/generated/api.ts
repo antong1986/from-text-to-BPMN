@@ -159,6 +159,39 @@ export const RefineBpmnResponse = zod.object({
 
 
 /**
+ * @summary Apply an AI edit limited to selected BPMN elements
+ */
+
+
+
+
+
+export const EditBpmnSelectionBody = zod.object({
+  "xml": zod.string().min(1).describe('Full current BPMN XML from the canvas.'),
+  "selectedElementIds": zod.array(zod.string()).min(1),
+  "prompt": zod.string().min(1)
+})
+
+export const EditBpmnSelectionResponse = zod.object({
+  "graph": zod.object({
+  "nodes": zod.array(zod.object({
+  "id": zod.string(),
+  "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
+  "gatewayType": zod.enum(['exclusive', 'parallel']).optional().describe('Gateway semantics for gateway nodes; omitted values default to exclusive.'),
+  "eventType": zod.enum(['catch', 'throw']).optional().describe('Direction for intermediate events; omitted values default to catch.'),
+  "name": zod.string()
+})),
+  "edges": zod.array(zod.object({
+  "from": zod.string(),
+  "to": zod.string(),
+  "condition": zod.string().optional()
+}))
+}),
+  "message": zod.string()
+})
+
+
+/**
  * @summary Generate a technical specification from a BPMN graph
  */
 export const GenerateSpecBody = zod.object({

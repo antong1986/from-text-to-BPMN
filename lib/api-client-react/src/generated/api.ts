@@ -29,6 +29,7 @@ import type {
   BpmnGenerateResponse,
   BpmnRefineInput,
   BpmnRefineResponse,
+  BpmnSelectionEditInput,
   BpmnSpecInput,
   BpmnSpecResponse,
   BpmnXmlGenerateInput,
@@ -636,6 +637,94 @@ export const useRefineBpmn = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getRefineBpmnMutationOptions(options));
+    }
+
+export const getEditBpmnSelectionUrl = () => {
+
+
+
+
+  return `/api/edit-selection`
+}
+
+/**
+ * @summary Apply an AI edit limited to selected BPMN elements
+ */
+export const editBpmnSelection = async (bpmnSelectionEditInput: BpmnSelectionEditInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnRefineResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BpmnRefineResponse>(getEditBpmnSelectionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(bpmnSelectionEditInput)
+  }
+);}
+
+
+
+
+
+export const getEditBpmnSelectionMutationKey = () => ['editBpmnSelection'] as const;
+
+export const getEditBpmnSelectionMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editBpmnSelection>>, TError,EditBpmnSelectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof editBpmnSelection>>, TError,EditBpmnSelectionMutationVariables, TContext> => {
+
+const mutationKey = getEditBpmnSelectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editBpmnSelection>>, EditBpmnSelectionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  editBpmnSelection(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EditBpmnSelectionMutationResult = NonNullable<Awaited<ReturnType<typeof editBpmnSelection>>>
+    export type EditBpmnSelectionMutationBody = BodyType<BpmnSelectionEditInput>
+    export type EditBpmnSelectionMutationError = ErrorType<ErrorResponse>
+    export type EditBpmnSelectionMutationVariables = {data: BodyType<BpmnSelectionEditInput>}
+
+    /**
+ * @summary Apply an AI edit limited to selected BPMN elements
+ */
+export const useEditBpmnSelection = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editBpmnSelection>>, TError,EditBpmnSelectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof editBpmnSelection>>,
+        TError,
+        EditBpmnSelectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEditBpmnSelectionMutationOptions(options));
     }
 
 export const getGenerateSpecUrl = () => {

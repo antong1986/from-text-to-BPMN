@@ -37,6 +37,15 @@ export interface StudioCopy {
   documentErrorFallback: string;
   validatorTitle: string;
   finishScenario: string;
+  selectOnDiagram: string;
+  selectOnDiagramTitle: string;
+  selectionHint: string;
+  selectionPromptTitle: (count:number) => string;
+  selectionPromptPlaceholder: string;
+  selectionApply: string;
+  selectionCancel: string;
+  selectionApplying: string;
+  selectionEditFallback: string;
   finishScenarioTitle: string;
   chatEmptyFirstLine: string;
   chatEmptySecondLine: string;
@@ -151,6 +160,15 @@ const english: StudioCopy = {
   documentErrorFallback: 'Could not import the document. Check the file format and try again.',
   validatorTitle: 'AI validator',
   finishScenario: 'Finish scenario',
+  selectOnDiagram: 'Select on diagram',
+  selectOnDiagramTitle: 'Select diagram elements to change them with AI (Esc to cancel)',
+  selectionHint: 'Select diagram elements to change',
+  selectionPromptTitle: count => `Selected elements: ${count}`,
+  selectionPromptPlaceholder: 'Describe what to change in the selected elements...',
+  selectionApply: 'Apply',
+  selectionCancel: 'Cancel',
+  selectionApplying: 'Applying…',
+  selectionEditFallback: 'Could not change the selected elements. The diagram was not modified.',
   finishScenarioTitle: 'The scenario may be finished with errors',
   chatEmptyFirstLine: 'Questions and suggestions about',
   chatEmptySecondLine: 'the generated diagram will appear here',
@@ -269,6 +287,15 @@ const russian: StudioCopy = {
   documentErrorFallback: 'Не удалось импортировать документ. Проверьте формат файла и попробуйте ещё раз.',
   validatorTitle: 'Чат-валидатор',
   finishScenario: 'Завершить сценарий',
+  selectOnDiagram: 'Выделить на диаграмме',
+  selectOnDiagramTitle: 'Выделите элементы диаграммы, чтобы изменить их с помощью ИИ (Esc — отмена)',
+  selectionHint: 'Выберите элементы на диаграмме для изменения',
+  selectionPromptTitle: count => `Выделено элементов: ${count}`,
+  selectionPromptPlaceholder: 'Опишите, что изменить в выбранных элементах...',
+  selectionApply: 'Применить',
+  selectionCancel: 'Отмена',
+  selectionApplying: 'Применяю…',
+  selectionEditFallback: 'Не удалось изменить выделенные элементы. Диаграмма не изменена.',
   finishScenarioTitle: 'Сценарий может быть завершён с ошибками',
   chatEmptyFirstLine: 'Здесь появятся замечания и вопросы',
   chatEmptySecondLine: 'по сгенерированной схеме',

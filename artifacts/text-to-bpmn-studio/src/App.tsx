@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Crown, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
-import { useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
-import BPMNViewer from './components/BPMNViewer';
+import { Check, ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
+import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
+import BPMNViewer, { type SelectionAnchor } from './components/BPMNViewer';
+import SelectionPromptPopover from './components/SelectionPromptPopover';
+import { applySelectionEditToXml } from './utils/selectionEdit';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
 import {
@@ -158,6 +160,14 @@ function StudioApp(){
   const messageEnd=useRef<HTMLDivElement>(null);
   const paymentMenuRef=useRef<HTMLDivElement>(null);
   const refine=useRefineBpmn();
+  const editSelection=useEditBpmnSelection();
+  const [isSelectionMode,setIsSelectionMode]=useState(false);
+  const [selectedElementIds,setSelectedElementIds]=useState<string[]>([]);
+  const [selectionAnchor,setSelectionAnchor]=useState<SelectionAnchor|null>(null);
+  const [selectionError,setSelectionError]=useState('');
+  const [isSelectionPending,setIsSelectionPending]=useState(false);
+  const [preserveViewportVersion,setPreserveViewportVersion]=useState(-1);
+  const selectionRequestId=useRef(0);
   const uploadDocument=useUploadDocument();
   const busy=isGenerating;
   const hasAiMessage=chatMessages.some(m=>m.sender==='ai');
@@ -482,6 +492,62 @@ function StudioApp(){
     replyRequestId.current+=1;
     setUserInput('');setChatMessages([]);setChatInput('');setAiError('');setIsScenarioFinished(false);setIsReplyPending(false);setIsDocumentUploading(false);setRollbackSnapshot(null);
   };
+  const canSelectOnDiagram=hasGenerated&&graph.nodes.length>0&&!isReplyPending&&!isDocumentUploading&&!isSelectionPending;
+  const closeSelection=()=>{
+    selectionRequestId.current+=1;
+    setIsSelectionMode(false);setSelectedElementIds([]);setSelectionAnchor(null);setSelectionError('');setIsSelectionPending(false);
+  };
+  const toggleSelectionMode=()=>{
+    if(isSelectionMode||selectedElementIds.length){closeSelection();return;}
+    if(!canSelectOnDiagram)return;
+    setSelectionError('');setIsSelectionMode(true);
+  };
+  const handleSelectionComplete=(ids:string[],anchor:SelectionAnchor)=>{
+    setIsSelectionMode(false);setSelectedElementIds(ids);setSelectionAnchor(anchor);setSelectionError('');
+  };
+  useEffect(()=>{
+    if(!isSelectionMode&&!selectedElementIds.length)return;
+    const cancelOnEscape=(event:KeyboardEvent)=>{ if(event.key==='Escape')closeSelection(); };
+    document.addEventListener('keydown',cancelOnEscape);
+    return()=>document.removeEventListener('keydown',cancelOnEscape);
+  },[isSelectionMode,selectedElementIds.length]);
+  useEffect(()=>{
+    if(!hasGenerated&&(isSelectionMode||selectedElementIds.length))closeSelection();
+  },[hasGenerated]);
+  const handleSelectionApply=async(prompt:string)=>{
+    if(!selectedElementIds.length||isSelectionPending)return;
+    const requestId=++selectionRequestId.current;
+    replyRequestId.current+=1;
+    setIsSelectionPending(true);setSelectionError('');
+    const sourceLanguage=detectSourceLanguage(`${userInput}\n${graph.nodes.map(node=>node.name).join('\n')}`.trim()||prompt);
+    try{
+      const baselineXml=await flushDiagramXml.current?.()??currentXmlRef.current;
+      const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
+      const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,prompt}});
+      if(requestId!==selectionRequestId.current)return;
+      const applied=applySelectionEditToXml(baselineXml,result.graph);
+      setRollbackSnapshot({
+        graph:{nodes:baselineGraph.nodes.map(node=>({...node})),edges:baselineGraph.edges.map(edge=>({...edge}))},
+        xml:baselineXml,
+        chatMessages:chatMessages.map(message=>({...message})),
+        isValidated,
+        isScenarioFinished,
+        sqlSchema,
+      });
+      setGraph(applied.graph);
+      setPreserveViewportVersion(diagramImportVersion+1);
+      replaceDiagramXml(applied.xml);
+      setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
+      setIsValidated(true);setSqlSchema(null);
+      setIsSelectionPending(false);setSelectedElementIds([]);setSelectionAnchor(null);
+      await refreshAuth();
+    }catch(error){
+      if(requestId!==selectionRequestId.current)return;
+      const message=getErrorText(error);
+      setSelectionError(message?localizeKnownError(message,sourceLanguage):getUiText(sourceLanguage).selectionEditFallback);
+      setIsSelectionPending(false);
+    }
+  };
   const handleFinish=()=>{
     replyRequestId.current+=1;
     const conversationCopy=getUiText(detectSourceLanguage(userInput.trim()));
@@ -561,7 +627,10 @@ function StudioApp(){
       <section className="chat-box" aria-label={copy.validatorTitle}>
         <div className="chat-head">
           <div className="chat-status"><span className={`status-dot ${hasAiMessage?'active':''}`}/><span>{copy.validatorTitle}</span></div>
+          <div className="chat-head-actions">
+          <button type="button" className={`select-diagram-btn${isSelectionMode||selectedElementIds.length?' active':''}`} onClick={toggleSelectionMode} disabled={!isSelectionMode&&!selectedElementIds.length&&!canSelectOnDiagram} aria-pressed={isSelectionMode||selectedElementIds.length>0} title={copy.selectOnDiagramTitle} data-testid="button-select-on-diagram"><Lasso size={12}/>{copy.selectOnDiagram}</button>
           <button type="button" className="finish-btn" onClick={handleFinish} disabled={isScenarioFinished||chatMessages.length===0||isDocumentUploading} title={copy.finishScenarioTitle} data-testid="button-finish-scenario">{copy.finishScenario}</button>
+          </div>
         </div>
         <div className="messages" data-testid="list-validator-messages">
           {chatMessages.length===0?<p className="chat-empty" data-testid="empty-validator">{copy.chatEmptyFirstLine}<br/>{copy.chatEmptySecondLine}</p>:chatMessages.map((m,i)=><div key={i} className={`message-row ${m.sender}${m.canRollback?' has-rollback':''}`}><div className={`message ${m.sender}`} data-testid={`message-validator-${i}`}>{m.text}</div>{m.canRollback&&i===chatMessages.length-1&&rollbackSnapshot&&<button type="button" className="rollback-btn" onClick={handleRollback} data-testid="button-rollback-validator-step"><Undo2 size={12}/>{copy.rollback}</button>}</div>)}
@@ -681,7 +750,20 @@ function StudioApp(){
           language={language}
           onXmlChange={handleModelerXmlChange}
           onRegisterXmlFlush={registerDiagramXmlFlush}
+          selectionMode={isSelectionMode}
+          highlightedIds={selectedElementIds}
+          preserveViewportVersion={preserveViewportVersion}
+          onSelectionComplete={handleSelectionComplete}
         />
+        {selectedElementIds.length>0&&<SelectionPromptPopover
+          anchor={selectionAnchor}
+          count={selectedElementIds.length}
+          copy={copy}
+          pending={isSelectionPending}
+          error={selectionError}
+          onApply={prompt=>void handleSelectionApply(prompt)}
+          onCancel={closeSelection}
+        />}
         {diagramImportError&&<div className="canvas-import-error" role="alert" data-testid="status-diagram-import-error">{diagramImportError}</div>}
         <button type="button" className="canvas-clear" onClick={handleClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>

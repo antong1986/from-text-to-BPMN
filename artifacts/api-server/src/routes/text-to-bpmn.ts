@@ -14,7 +14,9 @@ import {
   RefineBpmnResponse,
   GenerateSpecBody,
   GenerateSpecResponse,
+  EditBpmnSelectionBody,
 } from "@workspace/api-zod";
+import { buildSelectionRule, enforceSelectionBoundary, parseXmlProcessGraph } from "../lib/bpmn-selection";
 import {
   buildBpmnSourceLanguageInstruction,
   detectBpmnSourceLanguage,
@@ -23,6 +25,7 @@ import {
 import {
   BPMN_GRAPH_SYSTEM_PROMPT,
   BPMN_REFINEMENT_SYSTEM_PROMPT,
+  BPMN_SELECTION_EDIT_SYSTEM_PROMPT,
   BPMN_SPEC_SYSTEM_PROMPT,
   buildBpmnRefinementMessageLanguageInstruction,
   buildBpmnSpecLanguageInstruction,
@@ -420,6 +423,99 @@ router.post("/refine", checkBPMNLimits, async (req, res): Promise<void> => {
     return;
   }
   res.json({ ...output.data, message: validatorMessage });
+});
+
+router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> => {
+  const input = EditBpmnSelectionBody.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: "BPMN XML, selected element ids and a prompt are required." });
+    return;
+  }
+
+  let original: Awaited<ReturnType<typeof parseXmlProcessGraph>>;
+  try {
+    original = await parseXmlProcessGraph(input.data.xml);
+  } catch {
+    res.status(400).json({ error: "Не удалось прочитать BPMN XML текущей диаграммы." });
+    return;
+  }
+  const knownIds = new Set([...original.graph.nodes.map((node) => node.id), ...original.flows.keys()]);
+  const selectedElementIds = [...new Set(input.data.selectedElementIds)].filter((id) => knownIds.has(id));
+  if (!selectedElementIds.length) {
+    res.status(400).json({ error: "Выделенные элементы не найдены в диаграмме." });
+    return;
+  }
+  const selectedSet = new Set(selectedElementIds);
+
+  const labels = [
+    ...original.graph.nodes.map((node) => node.name),
+    ...original.graph.edges.map((edge) => edge.condition ?? ""),
+  ].join("\n");
+  const sourceLanguage = detectBpmnSourceLanguage(labels.trim() ? labels : input.data.prompt);
+  const result = await callModel(
+    [
+      {
+        role: "system",
+        content: `${BPMN_SELECTION_EDIT_SYSTEM_PROMPT}\n\n${buildSelectionRule(selectedElementIds)}\n\n${buildBpmnSourceLanguageInstruction(sourceLanguage)}\n\n${buildBpmnRefinementMessageLanguageInstruction(sourceLanguage)}`,
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          selectedNodeIds: selectedElementIds.filter((id) => !original.flows.has(id)),
+          selectedFlows: selectedElementIds.filter((id) => original.flows.has(id)).map((id) => ({ id, ...original.flows.get(id) })),
+          request: input.data.prompt.trim(),
+          currentGraph: original.graph,
+        }),
+      },
+    ],
+    req,
+    true,
+  );
+  if ("error" in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  let edit: { graph: unknown; message: string };
+  try {
+    edit = parseBpmnRefinement(result.content);
+  } catch {
+    req.log.warn({ model: getAiModelName() }, "Gemini response was not a valid selection edit");
+    res.status(502).json({ error: "Gemini did not return a valid BPMN graph update." });
+    return;
+  }
+  const output = RefineBpmnResponse.safeParse(edit);
+  if (!output.success) {
+    req.log.warn({ model: getAiModelName(), validation: output.error.message }, "Selection edit did not match the BPMN contract");
+    res.status(502).json({ error: "Gemini returned a graph update in an invalid format." });
+    return;
+  }
+
+  const bounded = enforceSelectionBoundary(original, selectedSet, output.data.graph);
+  const message = hasBpmnLabelsInWrongLanguage([output.data.message], sourceLanguage)
+    ? sourceLanguage === "ru" ? "Выделенная область диаграммы обновлена." : "The selected part of the diagram has been updated."
+    : output.data.message;
+  if ("issue" in bounded) {
+    if (bounded.issue === "unchanged") {
+      res.json({ graph: original.graph, message });
+      return;
+    }
+    res.status(422).json({
+      error: bounded.issue === "invalid-gateway-structure"
+        ? "Изменение нарушило структуру шлюзов или связность процесса. Диаграмма сохранена без изменений."
+        : "Изменение создало некорректные связи. Диаграмма сохранена без изменений.",
+    });
+    return;
+  }
+  if (bounded.restored) {
+    req.log.warn({ model: getAiModelName(), restored: bounded.restored }, "Selection edit touched unselected elements; restored them");
+  }
+
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
+  res.json(RefineBpmnResponse.parse({ graph: bounded.graph, message }));
 });
 
 router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> => {
