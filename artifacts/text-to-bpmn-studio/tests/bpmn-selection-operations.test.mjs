@@ -36,6 +36,7 @@ function createFakeModeler(nodes, edges) {
   const elements = [...nodes];
   const moveCalls = [];
   const waypointCalls = [];
+  const removeCalls = [];
   const attach = (source, target, businessObject, type = 'bpmn:SequenceFlow') => {
     const connection = {
       id: businessObject.id ?? `Flow_new_${++sequence}`,
@@ -112,7 +113,10 @@ function createFakeModeler(nodes, edges) {
       connection.source.outgoing = connection.source.outgoing.filter(item => item !== connection);
       connection.target.incoming = connection.target.incoming.filter(item => item !== connection);
     },
-    removeShape: shape => elements.splice(elements.indexOf(shape), 1),
+    removeShape: shape => {
+      removeCalls.push(shape);
+      elements.splice(elements.indexOf(shape), 1);
+    },
     updateProperties: (element, properties) => Object.assign(element.businessObject, properties),
   };
   const bpmnReplace = { replaceElement: element => element };
@@ -125,7 +129,7 @@ function createFakeModeler(nodes, edges) {
       bpmnReplace,
     })[service],
   };
-  return { modeler, elements, moveCalls, waypointCalls };
+  return { modeler, elements, moveCalls, waypointCalls, removeCalls };
 }
 
 test('selection edit resolves a stale element id by its visible BPMN name', () => {
@@ -219,6 +223,36 @@ test('XOR branch creates labeled main and lower alternative paths without overla
   assert.equal(nodes[1].x, 380);
   assert.ok(fake.moveCalls.some(call => call.delta.x === 220));
   assert.ok(nodes[3].y > 240);
+});
+
+test('an XOR branch never removes its afterId source, even if the model asks to remove it', () => {
+  const nodes = [
+    createNode('Task_A', 'bpmn:UserTask', 'Аудит по ISO', 0, 100),
+    createNode('Task_B', 'bpmn:UserTask', 'Продолжить процесс', 160, 100),
+  ];
+  const fake = createFakeModeler(nodes, [['Task_A', 'Task_B']]);
+
+  applyBpmnSelectionOperations(fake.modeler, [
+    { op: 'remove', id: 'Task_A', elementName: 'Аудит по ISO' },
+    {
+      op: 'add_xor_branch',
+      afterId: 'Task_A',
+      afterName: 'Аудит по ISO',
+      nextId: 'Task_B',
+      nextName: 'Продолжить процесс',
+      gatewayName: 'Проверка пройдена?',
+      mainCondition: 'Да',
+      branchCondition: 'Нет',
+      branchElements: [{ type: 'end', name: 'Отправить на доработку' }],
+    },
+  ]);
+
+  const gateway = fake.elements.find(element =>
+    element.businessObject.$type === 'bpmn:ExclusiveGateway',
+  );
+  assert.ok(fake.elements.includes(nodes[0]));
+  assert.equal(fake.removeCalls.includes(nodes[0]), false);
+  assert.ok(nodes[0].outgoing.some(flow => flow.target === gateway));
 });
 
 test('long XOR branch tasks use a taller BPMN shape', () => {

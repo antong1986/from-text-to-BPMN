@@ -143,6 +143,8 @@ export function applyBpmnSelectionOperations(
     return matches[0];
   };
 
+  const protectedXorSources = new Set<DiagramShape>();
+
   // Check all references before mutating the canvas so stale AI output cannot leave a partial edit.
   for (const operation of operations) {
     if (operation.op === 'update' || operation.op === 'remove') requireElement(operation.id, operation.elementName);
@@ -175,6 +177,7 @@ export function applyBpmnSelectionOperations(
       }
     } else if (operation.op === 'add_xor_branch') {
       const after = requireElement(operation.afterId, operation.afterName);
+      protectedXorSources.add(after);
       const next = requireElement(operation.nextId, operation.nextName);
       if (isConnection(after) || isConnection(next) || after.parent !== next.parent ||
         after.x >= next.x || !operation.mainCondition.trim() || !operation.branchCondition.trim() ||
@@ -641,6 +644,7 @@ export function applyBpmnSelectionOperations(
       wrapParallel(operation);
     } else {
       const element = requireElement(operation.id, operation.elementName);
+      if (protectedXorSources.has(element)) continue;
       if (isConnection(element)) {
         modeling.removeConnection(element);
         continue;
