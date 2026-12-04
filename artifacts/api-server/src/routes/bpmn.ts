@@ -103,14 +103,21 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
     ),
   });
 
-  const getValidatedXml = async (response: Response) => {
+  const getValidatedXml = async (
+    response: Response,
+    phase: "initial" | "self-correction",
+  ) => {
     try {
       const payload: unknown = await response.json();
       const extractedXml = extractAssistantXml(payload) ?? "";
       const xml = await correctStraightMainAxisWaypoints(extractedXml);
+      const validation = await validateBpmnXml(xml, sourceLanguage);
+      for (const warning of validation.warnings ?? []) {
+        req.log.warn({ model, phase, geometryWarning: warning }, "BPMN XML validation warning");
+      }
       return {
         xml,
-        validation: await validateBpmnXml(xml, sourceLanguage),
+        validation,
         timedOut: false,
         timeoutError: "",
       };
@@ -150,12 +157,12 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
   };
 
   const logValidationFailure = (attempt: 1 | 2, reason: string) => {
-    console.log(JSON.stringify({
+    req.log.warn({
       event: "bpmn_xml_validation_failed",
       model,
       attempt,
       reason,
-    }));
+    }, "BPMN XML validation failed");
   };
 
   const sendProviderError = (response: Response): void => {
@@ -199,7 +206,7 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
     return;
   }
 
-  let result = await getValidatedXml(response);
+  let result = await getValidatedXml(response, "initial");
   if (result.timedOut) {
     sendTimeoutError("initial", result.timeoutError);
     return;
@@ -207,7 +214,6 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
   if (!result.validation.valid) {
     const firstError = result.validation.reason ?? "Неизвестная ошибка BPMN XML.";
     logValidationFailure(1, firstError);
-    req.log.warn({ model, attempt: 1, validationError: firstError }, "BPMN XML validation failed");
 
     const correctionPrompt = buildBpmnCorrectionPrompt(textPrompt, result.xml, firstError);
     try {
@@ -241,7 +247,7 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
       return;
     }
 
-    result = await getValidatedXml(response);
+    result = await getValidatedXml(response, "self-correction");
     if (result.timedOut) {
       sendTimeoutError("self-correction", result.timeoutError);
       return;
@@ -249,7 +255,6 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
     if (!result.validation.valid) {
       const secondError = result.validation.reason ?? "Неизвестная ошибка BPMN XML.";
       logValidationFailure(2, secondError);
-      req.log.warn({ model, attempt: 2, validationError: secondError }, "BPMN XML self-correction failed");
       res.status(502).json({
         error: `Модель не вернула корректный BPMN XML даже после автоматического исправления. Причина: ${secondError}`,
       });

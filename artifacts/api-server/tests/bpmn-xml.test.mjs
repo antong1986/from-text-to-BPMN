@@ -112,7 +112,7 @@ test("accepts a BPMN document with valid nodes, references, shapes, and edges", 
   assert.deepEqual(await validateBpmnXml(validXml), { valid: true, reason: null });
 });
 
-test("detects the dominant language and rejects labels that conflict with the prompt", async () => {
+test("detects the dominant language and reports labels that conflict with the prompt", async () => {
   assert.equal(detectBpmnSourceLanguage("The buyer submits an order and pays online."), "en");
   assert.equal(detectBpmnSourceLanguage("Покупатель creates заказ через API."), "ru");
   assert.match(buildBpmnSourceLanguageInstruction("en"), /ЯЗЫКОВОЙ РЕЖИМ: ENGLISH/);
@@ -123,17 +123,17 @@ test("detects the dominant language and rejects labels that conflict with the pr
     .replace('name="Done"', 'name="Завершение"');
   assert.equal((await validateBpmnXml(russianXml, "ru")).valid, true);
   const mismatch = await validateBpmnXml(russianXml, "en");
-  assert.equal(mismatch.valid, false);
-  assert.match(mismatch.reason, /русские подписи/);
+  assert.equal(mismatch.valid, true);
+  assert.match(mismatch.warnings.join("\n"), /русские подписи/);
 
   assert.equal((await validateBpmnXml(validXml, "en")).valid, true);
-  assert.match((await validateBpmnXml(validXml, "ru")).reason, /английские подписи/);
+  assert.match((await validateBpmnXml(validXml, "ru")).warnings.join("\n"), /английские подписи/);
   assert.equal(hasBpmnLabelsInWrongLanguage(["Start", "Review request"], "en"), false);
   assert.equal(hasBpmnLabelsInWrongLanguage(["Начало", "Проверить заявку"], "en"), true);
   assert.equal(hasBpmnLabelsInWrongLanguage(["Проверить API"], "ru"), false);
 });
 
-test("accepts user and service tasks but rejects generic task types", async () => {
+test("accepts drawable task types and warns about generic task types", async () => {
   const serviceTask = validXml.replace("<bpmn:userTask ", "<bpmn:serviceTask ").replace(
     "</bpmn:userTask>",
     "</bpmn:serviceTask>",
@@ -145,14 +145,14 @@ test("accepts user and service tasks but rejects generic task types", async () =
     "</bpmn:task>",
   );
   const result = await validateBpmnXml(genericTask);
-  assert.equal(result.valid, false);
-  assert.match(result.reason, /допустимы только bpmn:UserTask и bpmn:ServiceTask/);
+  assert.equal(result.valid, true);
+  assert.match(result.warnings.join("\n"), /ожидаются bpmn:UserTask или bpmn:ServiceTask/);
 
   const manualTask = validXml.replace("<bpmn:userTask ", "<bpmn:manualTask ").replace(
     "</bpmn:userTask>",
     "</bpmn:manualTask>",
   );
-  assert.equal((await validateBpmnXml(manualTask)).valid, false);
+  assert.equal((await validateBpmnXml(manualTask)).valid, true);
 });
 
 test("reports unresolved flow references and missing shapes", async () => {
@@ -168,31 +168,49 @@ test("reports unresolved flow references and missing shapes", async () => {
   assert.match((await validateBpmnXml(missingShape)).reason, /BPMNShape/);
 });
 
-test("rejects diagonal, redundant, and obstacle-crossing waypoints", async () => {
+test("warns about diagonal, redundant, and obstacle-crossing waypoints without rejecting XML", async () => {
   const diagonal = validXml.replace(
     '<di:waypoint x="180" y="118" />',
     '<di:waypoint x="180" y="130" />',
   );
-  assert.match((await validateBpmnXml(diagonal)).reason, /диагональный сегмент/);
+  const diagonalResult = await validateBpmnXml(diagonal);
+  assert.equal(diagonalResult.valid, true);
+  assert.match(diagonalResult.warnings.join("\n"), /диагональный сегмент/);
 
   const redundant = validXml.replace(
     '<di:waypoint x="180" y="118" />',
     '<di:waypoint x="160" y="118" /><di:waypoint x="180" y="118" />',
   );
-  assert.match((await validateBpmnXml(redundant)).reason, /чередование/);
+  const redundantResult = await validateBpmnXml(redundant);
+  assert.equal(redundantResult.valid, true);
+  assert.match(redundantResult.warnings.join("\n"), /чередование/);
 
   const crossing = validXml
     .replace('targetRef="Task_1"', 'targetRef="End_1"')
     .replace('<di:waypoint x="180" y="118" />', '<di:waypoint x="340" y="118" />');
-  assert.match((await validateBpmnXml(crossing)).reason, /пересекает или касается BPMNShape "Task_1"/);
+  const crossingResult = await validateBpmnXml(crossing);
+  assert.equal(crossingResult.valid, true);
+  assert.match(crossingResult.warnings.join("\n"), /пересекает или касается BPMNShape "Task_1"/);
 });
 
-test("rejects BPMNEdge without enough waypoints", async () => {
+test("warns about BPMNEdge with too few waypoints without rejecting XML", async () => {
   const missingWaypoints = validXml.replace(
     '<di:waypoint x="136" y="118" /><di:waypoint x="180" y="118" />',
     '<di:waypoint x="136" y="118" />',
   );
-  assert.match((await validateBpmnXml(missingWaypoints)).reason, /минимум две точки waypoint/);
+  const result = await validateBpmnXml(missingWaypoints);
+  assert.equal(result.valid, true);
+  assert.match(result.warnings.join("\n"), /меньше двух точек waypoint/);
+});
+
+test("warns about malformed shape coordinates without rejecting parseable BPMN XML", async () => {
+  const malformedBounds = validXml.replace(
+    'x="180" y="80" width="110" height="78"',
+    'x="NaN" y="80" width="-1" height="78"',
+  );
+  const result = await validateBpmnXml(malformedBounds);
+  assert.equal(result.valid, true);
+  assert.match(result.warnings.join("\n"), /некорректные dc:Bounds/);
 });
 
 test("accepts an orthogonal route that enters an event through its top boundary", async () => {
@@ -352,7 +370,7 @@ test("routes a blocked main-axis flow around an intervening BPMNShape", async ()
   assert.deepEqual(await validateBpmnXml(corrected), { valid: true, reason: null });
 });
 
-test("validates generated gateway branch spacing and geometry", async () => {
+test("accepts generated gateway geometry and warns rather than rejecting tight spacing", async () => {
   const generated = generateBpmnXmlFromJson({
     nodes: [
       { id: "start", type: "start", name: "Start" },
@@ -369,7 +387,25 @@ test("validates generated gateway branch spacing and geometry", async () => {
       { from: "automatic", to: "end" },
     ],
   });
-  assert.deepEqual(await validateBpmnXml(cleanAssistantXml(generated)), { valid: true, reason: null });
+  const validResult = await validateBpmnXml(cleanAssistantXml(generated));
+  assert.equal(validResult.valid, true);
+  assert.deepEqual(validResult.warnings, undefined);
+
+  const tightGatewayBranch = generated.replace(
+    /(<bpmndi:BPMNShape id="Node_3_di"[^>]*><dc:Bounds x=")(\d+)"/,
+    (_match, prefix, x) => `${prefix}${Number(x) - 100}"`,
+  );
+  const tightSpacingResult = await validateBpmnXml(cleanAssistantXml(tightGatewayBranch));
+  assert.equal(tightSpacingResult.valid, true);
+  assert.match(tightSpacingResult.warnings.join("\n"), /ближе 80 px/);
+
+  const crowdedBranchRows = generated.replace(
+    /(<bpmndi:BPMNShape id="Node_4_di"[^>]*><dc:Bounds x="\d+" y=")\d+"/,
+    (_match, prefix) => `${prefix}120"`,
+  );
+  const crowdedRowsResult = await validateBpmnXml(cleanAssistantXml(crowdedBranchRows));
+  assert.equal(crowdedRowsResult.valid, true);
+  assert.match(crowdedRowsResult.warnings.join("\n"), /разнесены по Y минимум на 120 px/);
 });
 
 test("reports missing definitions, BPMNDiagram, and XML syntax errors", async () => {

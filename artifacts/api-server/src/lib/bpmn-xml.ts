@@ -300,6 +300,7 @@ export async function correctStraightMainAxisWaypoints(xml: string): Promise<str
 export interface BpmnXmlValidationResult {
   valid: boolean;
   reason: string | null;
+  warnings?: string[];
 }
 
 function invalid(reason: string): BpmnXmlValidationResult {
@@ -343,6 +344,7 @@ export async function validateBpmnXml(
   const flowNodes = flowElements.filter((element) =>
     element.$type !== "bpmn:SequenceFlow",
   );
+  const warnings: string[] = [];
   const allowedTaskTypes = new Set(["bpmn:UserTask", "bpmn:ServiceTask"]);
   const unclassifiedTask = flowNodes.find((element) => {
     const type = element.$type;
@@ -351,29 +353,32 @@ export async function validateBpmnXml(
       !allowedTaskTypes.has(type);
   });
   if (unclassifiedTask) {
-    return invalid(
-      `Задача "${unclassifiedTask.id ?? "(без id)"}" имеет тип ${unclassifiedTask.$type}; допустимы только bpmn:UserTask и bpmn:ServiceTask.`,
+    warnings.push(
+      `Задача "${unclassifiedTask.id ?? "(без id)"}" имеет тип ${unclassifiedTask.$type}; ожидаются bpmn:UserTask или bpmn:ServiceTask.`,
     );
   }
-  if (flowNodes.length <= 1) {
-    return invalid("В bpmn:Process должно быть больше одного узла.");
+  if (flowNodes.length === 0) {
+    return invalid("В bpmn:Process не найдено ни одного элемента диаграммы.");
+  }
+  if (flowNodes.length === 1) {
+    warnings.push("В bpmn:Process найден только один узел.");
   }
 
   const nodeIds = new Set(flowNodes.map((element) => element.id).filter(
     (id): id is string => Boolean(id),
   ));
   if (!flowNodes.some((element) => element.$type === "bpmn:StartEvent")) {
-    return invalid("Не найдено начальное событие bpmn:StartEvent.");
+    warnings.push("Не найдено начальное событие bpmn:StartEvent.");
   }
   if (!flowNodes.some((element) => element.$type === "bpmn:EndEvent")) {
-    return invalid("Не найдено конечное событие bpmn:EndEvent.");
+    warnings.push("Не найдено конечное событие bpmn:EndEvent.");
   }
 
   const sequenceFlows = flowElements.filter(
     (element) => element.$type === "bpmn:SequenceFlow",
   );
   if (sequenceFlows.length === 0) {
-    return invalid("Не найдено ни одного bpmn:SequenceFlow.");
+    warnings.push("Не найдено ни одного bpmn:SequenceFlow.");
   }
   const unresolvedFlow = sequenceFlows.find((flow) =>
     !flow.sourceRef?.id || !nodeIds.has(flow.sourceRef.id) ||
@@ -426,10 +431,17 @@ export async function validateBpmnXml(
     };
     const nodeId = shapeData.bpmnElement?.id;
     const bounds = shapeData.bounds;
-    if (!nodeId || !bounds ||
-      ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) ||
+    if (!nodeId) {
+      return invalid(`BPMNShape "${shape.id ?? "(без id)"}" не ссылается на элемент процесса.`);
+    }
+    if (!bounds) {
+      warnings.push(`BPMNShape "${nodeId}" не содержит dc:Bounds; координаты схемы требуют проверки.`);
+      continue;
+    }
+    if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) ||
       bounds.width <= 0 || bounds.height <= 0) {
-      return invalid(`BPMNShape "${nodeId ?? "(без элемента)"}" имеет некорректные dc:Bounds.`);
+      warnings.push(`BPMNShape "${nodeId}" имеет некорректные dc:Bounds.`);
+      continue;
     }
     shapeBoundsByNodeId.set(nodeId, {
       x: bounds.x,
@@ -451,30 +463,37 @@ export async function validateBpmnXml(
       | undefined;
     const waypoints = edge?.waypoint ?? [];
     if (waypoints.length < 2) {
-      return invalid(`BPMNEdge для sequenceFlow "${flowId}" должен содержать минимум две точки waypoint.`);
+      warnings.push(`BPMNEdge для sequenceFlow "${flowId}" содержит меньше двух точек waypoint.`);
+      continue;
     }
     const points = waypoints.map((point) => ({ x: point.x, y: point.y }));
+    if (points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
+      warnings.push(`BPMNEdge для sequenceFlow "${flowId}" содержит нечисловой waypoint.`);
+      continue;
+    }
     let previousOrientation: "horizontal" | "vertical" | null = null;
+    let hasOrthogonalRoute = true;
     for (let index = 0; index < points.length; index++) {
       const point = points[index];
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-        return invalid(`BPMNEdge для sequenceFlow "${flowId}" содержит нечисловой waypoint.`);
-      }
       if (index === 0) continue;
       const previous = points[index - 1];
       const sameX = point.x === previous.x;
       const sameY = point.y === previous.y;
       if (sameX === sameY) {
-        return invalid(sameX
+        warnings.push(sameX
           ? `BPMNEdge для sequenceFlow "${flowId}" содержит нулевой или повторяющийся сегмент.`
           : `BPMNEdge для sequenceFlow "${flowId}" содержит диагональный сегмент.`);
+        hasOrthogonalRoute = false;
+        continue;
       }
       const orientation = sameY ? "horizontal" : "vertical";
       if (orientation === previousOrientation) {
-        return invalid(`BPMNEdge для sequenceFlow "${flowId}" нарушает чередование горизонтальных и вертикальных сегментов.`);
+        warnings.push(`BPMNEdge для sequenceFlow "${flowId}" нарушает чередование горизонтальных и вертикальных сегментов.`);
+        hasOrthogonalRoute = false;
       }
       previousOrientation = orientation;
     }
+    if (!hasOrthogonalRoute) continue;
     const sourceId = flow.sourceRef?.id;
     const targetId = flow.targetRef?.id;
     for (const [nodeId, bounds] of shapeBoundsByNodeId) {
@@ -490,7 +509,8 @@ export async function validateBpmnXml(
           : a.x >= bounds.x && a.x <= right &&
             Math.max(a.y, b.y) >= bounds.y && Math.min(a.y, b.y) <= bottom;
         if (crosses) {
-          return invalid(`BPMNEdge для sequenceFlow "${flowId}" пересекает или касается BPMNShape "${nodeId}".`);
+          warnings.push(`BPMNEdge для sequenceFlow "${flowId}" пересекает или касается BPMNShape "${nodeId}".`);
+          break;
         }
       }
     }
@@ -518,7 +538,7 @@ export async function validateBpmnXml(
     for (const target of forwardTargets) {
       const gap = target.bounds.x - (gatewayBounds.x + gatewayBounds.width);
       if (gap < 80) {
-        return invalid(`Ветка из Gateway "${gatewayId}" расположена ближе 80 px к его правой границе.`);
+        warnings.push(`Ветка из Gateway "${gatewayId}" расположена ближе 80 px к его правой границе.`);
       }
     }
     const orderedTargets = [...forwardTargets].sort((a, b) => a.bounds.y - b.bounds.y);
@@ -529,7 +549,7 @@ export async function validateBpmnXml(
         current.y + current.height / 2 - (previous.y + previous.height / 2),
       );
       if (verticalGap < 120) {
-        return invalid(`Ветки Gateway "${gatewayId}" должны быть разнесены по Y минимум на 120 px.`);
+        warnings.push(`Ветки Gateway "${gatewayId}" должны быть разнесены по Y минимум на 120 px.`);
       }
     }
   }
@@ -540,13 +560,15 @@ export async function validateBpmnXml(
       .filter((label): label is string => typeof label === "string" && label.trim().length > 0);
 
     if (hasBpmnLabelsInWrongLanguage(labels, expectedLanguage)) {
-      return invalid(expectedLanguage === "en"
+      warnings.push(expectedLanguage === "en"
         ? "В BPMN найдены русские подписи, хотя исходное описание написано на английском."
         : "В BPMN найдены английские подписи, хотя исходное описание написано на русском.");
     }
   }
 
-  return { valid: true, reason: null };
+  return warnings.length
+    ? { valid: true, reason: null, warnings }
+    : { valid: true, reason: null };
 }
 
 export async function isCompleteBpmnXml(xml: string): Promise<boolean> {
