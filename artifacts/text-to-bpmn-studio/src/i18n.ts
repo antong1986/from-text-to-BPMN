@@ -52,6 +52,9 @@ export interface StudioCopy {
   canvasTitle: string;
   canvasReady: string;
   canvasSummary: (nodes: number, flows: number) => string;
+  importDiagram: string;
+  importingDiagram: string;
+  diagramImportError: string;
   databaseButton: string;
   validatorTooltip: string;
   adminUnlimited: string;
@@ -164,6 +167,9 @@ const english: StudioCopy = {
   canvasTitle: 'Diagram canvas',
   canvasReady: 'Ready to build a process',
   canvasSummary: (nodes, flows) => `${nodes} elements · ${flows} flows`,
+  importDiagram: 'Import diagram (XML)',
+  importingDiagram: 'Importing…',
+  diagramImportError: 'Could not import this BPMN file. Check that it contains a diagram with layout information.',
   databaseButton: 'Database schema',
   validatorTooltip: 'Answer the AI validator’s question to confirm the process logic, or finish the scenario manually',
   adminUnlimited: 'Admin / Unlimited',
@@ -276,6 +282,9 @@ const russian: StudioCopy = {
   canvasTitle: 'Холст диаграммы',
   canvasReady: 'Готов к построению процесса',
   canvasSummary: (nodes, flows) => `${nodes} элементов · ${flows} потоков`,
+  importDiagram: 'Импортировать диаграмму (XML)',
+  importingDiagram: 'Импортирую…',
+  diagramImportError: 'Не удалось импортировать BPMN-файл. Проверьте XML и наличие схемы с координатами элементов.',
   databaseButton: 'Схема БД',
   validatorTooltip: 'Ответьте на вопрос ИИ-валидатора, чтобы подтвердить логику процесса или завершите сценарий вручную',
   adminUnlimited: 'Разработчик / Безлимит',

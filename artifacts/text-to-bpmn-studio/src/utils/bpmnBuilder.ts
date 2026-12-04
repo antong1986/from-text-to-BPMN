@@ -631,6 +631,34 @@ export function appendGraphBelowXml(xml:string,nextGraph:BpmnGraph):{graph:BpmnG
   };
 }
 
+export function appendBpmnXmlBelowXml(xml:string,importedXml:string):{graph:BpmnGraph;xml:string} {
+  const baseModel=extractBpmnXmlModel(xml);
+  const importedModel=extractBpmnXmlModel(importedXml);
+  if(!importedModel.graph.nodes.length)throw new Error('В XML не найдены элементы диаграммы BPMN.');
+  const importedDoc=parseXmlDocument(importedXml);
+  if(!importedDoc.getElementsByTagNameNS(BPMNDI_NS,'BPMNPlane').length||
+    importedModel.bounds.size!==importedModel.graph.nodes.length) {
+    throw new Error('В XML отсутствует расположение элементов диаграммы BPMN.');
+  }
+  if(!baseModel.graph.nodes.length)return {graph:importedModel.graph,xml:importedXml};
+
+  const existingShapeBounds=getShapeBoundsByElementId(xml);
+  const baseBottom=Math.max(...[...existingShapeBounds.values()].map(bounds=>bounds.y+bounds.height));
+  if(!Number.isFinite(baseBottom))throw new Error('Не удалось определить нижнюю границу существующей схемы.');
+
+  const stacked=stackGraphBelow(
+    baseModel.graph,
+    importedModel.graph,
+    baseModel.bounds,
+    importedModel.bounds,
+    baseBottom,
+  );
+  return {
+    graph:stacked.graph,
+    xml:mergeRefinementXml(xml,baseModel,stacked.graph,stacked.layoutOverrides),
+  };
+}
+
 export function mergeGraphs(base: BpmnGraph, next: BpmnGraph): BpmnGraph {
   if (!base.nodes.length) return next;
   validate(base);

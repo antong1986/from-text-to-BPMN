@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Crown, Network, Paperclip, Send, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, Crown, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
 import { useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
 import BPMNViewer from './components/BPMNViewer';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
 import {
+  appendBpmnXmlBelowXml,
   appendGraphBelowXml,
   extractBpmnXmlModel,
   generateBpmnXmlFromJson,
@@ -133,6 +134,8 @@ function StudioApp(){
   const [isReplyPending,setIsReplyPending]=useState(false);
   const [isDocumentUploading,setIsDocumentUploading]=useState(false);
   const [isGenerating,setIsGenerating]=useState(false);
+  const [isDiagramImporting,setIsDiagramImporting]=useState(false);
+  const [diagramImportError,setDiagramImportError]=useState('');
   const [authStatus,setAuthStatus]=useState<AuthStatus|null>(null);
   const [isPaymentMenuOpen,setIsPaymentMenuOpen]=useState(false);
   const [isPaymentPending,setIsPaymentPending]=useState(false);
@@ -147,6 +150,7 @@ function StudioApp(){
   const currentXmlRef=useRef(MINIMAL_BPMN_XML);
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
   const documentInput=useRef<HTMLInputElement>(null);
+  const diagramInput=useRef<HTMLInputElement>(null);
   const messageEnd=useRef<HTMLDivElement>(null);
   const paymentMenuRef=useRef<HTMLDivElement>(null);
   const refine=useRefineBpmn();
@@ -356,6 +360,35 @@ function StudioApp(){
       if(requestId===uploadRequestId.current)setIsDocumentUploading(false);
     }
   };
+  const handleDiagramImportSelected=async(event:ChangeEvent<HTMLInputElement>)=>{
+    const file=event.currentTarget.files?.[0];
+    event.currentTarget.value='';
+    if(!file)return;
+    if(isGenerating||isDocumentUploading||isDiagramImporting)return;
+    setIsDiagramImporting(true);
+    setDiagramImportError('');
+    try{
+      const importedXml=await file.text();
+      const importedModel=extractBpmnXmlModel(importedXml);
+      if(!importedModel.graph.nodes.length)throw new Error(copy.diagramImportError);
+      const existingXml=await flushDiagramXml.current?.()??currentXmlRef.current;
+      const combined=appendBpmnXmlBelowXml(existingXml,importedXml);
+      setGraph(combined.graph);
+      replaceDiagramXml(combined.xml);
+      setHasGenerated(true);
+      setChatMessages([]);
+      setChatInput('');
+      setRollbackSnapshot(null);
+      setIsValidated(false);
+      setIsScenarioFinished(false);
+      setSqlSchema(null);
+      setAiError('');
+    }catch(error){
+      setDiagramImportError(error instanceof Error?error.message:copy.diagramImportError);
+    }finally{
+      setIsDiagramImporting(false);
+    }
+  };
   const handleReply=async()=>{
     const answer=chatInput.trim();if(!answer||!hasAiMessage||isReplyPending)return;
     const sourceLanguage=detectSourceLanguage(userInput.trim());
@@ -512,7 +545,29 @@ function StudioApp(){
     <div className={`resize-grip ${isResizing?'dragging':''}`} onMouseDown={()=>setIsResizing(true)} title={copy.resizeTitle} role="separator" aria-label={copy.resizeAria} data-testid="resize-sidebar"/>
     <main className="work-area">
       <header className="topbar">
-        <div className="canvas-heading"><div className="canvas-icon"><Network size={16}/></div><div><div className="canvas-title">{copy.canvasTitle}</div><div className="canvas-sub" data-testid="status-canvas-summary">{hasGenerated?copy.canvasSummary(graph.nodes.length,graph.edges.length):copy.canvasReady}</div></div></div>
+        <div className="canvas-heading">
+          <div className="canvas-icon"><Network size={16}/></div>
+          <div><div className="canvas-title">{copy.canvasTitle}</div><div className="canvas-sub" data-testid="status-canvas-summary">{hasGenerated?copy.canvasSummary(graph.nodes.length,graph.edges.length):copy.canvasReady}</div></div>
+          <button
+            type="button"
+            className="secondary-btn canvas-import-btn"
+            onClick={()=>diagramInput.current?.click()}
+            disabled={isDiagramImporting||isGenerating||isDocumentUploading}
+            data-testid="button-import-diagram"
+          >
+            {isDiagramImporting?<span className="spin" aria-hidden="true"/>:<Upload size={13}/>}
+            {isDiagramImporting?copy.importingDiagram:copy.importDiagram}
+          </button>
+          <input
+            ref={diagramInput}
+            type="file"
+            accept=".bpmn,.xml,application/xml,text/xml"
+            onChange={event=>void handleDiagramImportSelected(event)}
+            hidden
+            data-testid="input-import-diagram"
+            aria-label={copy.importDiagram}
+          />
+        </div>
         <div className="toolbar">
           <button type="button" className="secondary-btn" disabled={!isValidated} onClick={()=>setSqlSchema(generateSqlSchema(currentXml,language))} title={!isValidated&&hasGenerated?copy.validatorTooltip:undefined} data-testid="button-generate-sql">{copy.databaseButton}</button>
           <SpecExportButton xml={currentXml} sourceDescription={userInput} disabled={!isValidated} hasDiagram={hasGenerated} language={language}/>
@@ -576,6 +631,7 @@ function StudioApp(){
           onXmlChange={handleModelerXmlChange}
           onRegisterXmlFlush={registerDiagramXmlFlush}
         />
+        {diagramImportError&&<div className="canvas-import-error" role="alert" data-testid="status-diagram-import-error">{diagramImportError}</div>}
         <button type="button" className="canvas-clear" onClick={handleClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>
       <footer className="footer-note"><span data-testid="status-validation">{isValidated?<><Check size={11} style={{verticalAlign:'-2px',marginRight:4}}/>{copy.validated}</>:copy.waitingForValidator}</span><span>{copy.bpmnDrawing}</span></footer>
