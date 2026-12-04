@@ -690,6 +690,8 @@ function StudioApp(){
         <div className="canvas-heading">
           <div className="canvas-icon"><Network size={16}/></div>
           <div><div className="canvas-title">{copy.canvasTitle}</div><div className="canvas-sub" data-testid="status-canvas-summary">{hasGenerated?copy.canvasSummary(graph.nodes.length,graph.edges.length):copy.canvasReady}</div></div>
+        </div>
+        <div className="toolbar">
           <div className="canvas-import-control" ref={diagramImportMenuRef}>
             <button
               type="button"
@@ -717,18 +719,16 @@ function StudioApp(){
                 diagramInput.current?.click();
               }} data-testid="button-import-svg">{copy.importSvg}</button>
             </div>}
+            <input
+              ref={diagramInput}
+              type="file"
+              accept=".bpmn,.xml,.svg,application/xml,text/xml,image/svg+xml"
+              onChange={event=>void handleDiagramImportSelected(event)}
+              hidden
+              data-testid="input-import-diagram"
+              aria-label={copy.importDiagram}
+            />
           </div>
-          <input
-            ref={diagramInput}
-            type="file"
-            accept=".bpmn,.xml,.svg,application/xml,text/xml,image/svg+xml"
-            onChange={event=>void handleDiagramImportSelected(event)}
-            hidden
-            data-testid="input-import-diagram"
-            aria-label={copy.importDiagram}
-          />
-        </div>
-        <div className="toolbar">
           <button type="button" className="secondary-btn" disabled={!isValidated} onClick={()=>setSqlSchema(generateSqlSchema(currentXml,language))} title={!isValidated&&hasGenerated?copy.validatorTooltip:undefined} data-testid="button-generate-sql">{copy.databaseButton}</button>
           <SpecExportButton xml={currentXml} sourceDescription={userInput} disabled={!isValidated} hasDiagram={hasGenerated} language={language}/>
           {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control" ref={paymentMenuRef}>
