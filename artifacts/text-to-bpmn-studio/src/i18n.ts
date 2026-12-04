@@ -36,7 +36,6 @@ export interface StudioCopy {
   refinementErrorFallback: string;
   documentErrorFallback: string;
   validatorTitle: string;
-  finishScenario: string;
   selectOnDiagram: string;
   selectOnDiagramTitle: string;
   selectionHint: string;
@@ -47,7 +46,6 @@ export interface StudioCopy {
   selectionApplying: string;
   selectionEditFallback: string;
   selectionNoChange: string;
-  finishScenarioTitle: string;
   chatEmptyFirstLine: string;
   chatEmptySecondLine: string;
   refiningDiagram: string;
@@ -55,7 +53,6 @@ export interface StudioCopy {
   replyAria: string;
   questions: readonly string[];
   fallbackTaskName: string;
-  finishedByUser: string;
   footerWorkflow: string;
   resizeTitle: string;
   resizeAria: string;
@@ -69,7 +66,6 @@ export interface StudioCopy {
   diagramImportError: string;
   svgImportError: string;
   databaseButton: string;
-  validatorTooltip: string;
   adminUnlimited: string;
   unlimited: string;
   freeQuota: (count: number) => string;
@@ -119,7 +115,6 @@ export interface StudioCopy {
   specGenerate: string;
   specDownloadMarkdown: string;
   specDownloadWord: string;
-  specTooltip: string;
   specErrorTitle: string;
   specErrorMessage: string;
   closeError: string;
@@ -160,7 +155,6 @@ const english: StudioCopy = {
   refinementErrorFallback: 'Could not update the diagram. The original diagram is preserved. Please clarify your response and try again.',
   documentErrorFallback: 'Could not import the document. Check the file format and try again.',
   validatorTitle: 'AI validator',
-  finishScenario: 'Finish scenario',
   selectOnDiagram: 'Select on diagram',
   selectOnDiagramTitle: 'Select diagram elements to change them with AI (Esc to cancel)',
   selectionHint: 'Select diagram elements to change',
@@ -171,7 +165,6 @@ const english: StudioCopy = {
   selectionApplying: 'Applying…',
   selectionEditFallback: 'Could not change the selected elements. The diagram was not modified.',
   selectionNoChange: 'The AI did not change the diagram. Please make the request more specific, e.g. which step to add after which.',
-  finishScenarioTitle: 'The scenario may be finished with errors',
   chatEmptyFirstLine: 'Questions and suggestions about',
   chatEmptySecondLine: 'the generated diagram will appear here',
   refiningDiagram: 'Updating the diagram from your clarification…',
@@ -183,7 +176,6 @@ const english: StudioCopy = {
     'The process logic is clear. Should responsible staff be notified automatically after “{{task}}” is completed?',
   ],
   fallbackTaskName: 'this step',
-  finishedByUser: 'Scenario finished by the user',
   footerWorkflow: 'LOGIC · DIAGRAM · EXPORT',
   resizeTitle: 'Drag to resize the panel',
   resizeAria: 'Resize sidebar',
@@ -197,7 +189,6 @@ const english: StudioCopy = {
   diagramImportError: 'Could not import this BPMN file. Check that it contains a diagram with layout information.',
   svgImportError: 'This SVG does not contain recognizable BPMN shapes and connections. Export it from Camunda, bpmn.io, or Text-to-BPMN and try again.',
   databaseButton: 'Database schema',
-  validatorTooltip: 'Answer the AI validator’s question to confirm the process logic, or finish the scenario manually',
   adminUnlimited: 'Admin / Unlimited',
   unlimited: 'Unlimited',
   freeQuota: (count) => `Free: ${count}`,
@@ -247,7 +238,6 @@ const english: StudioCopy = {
   specGenerate: 'Generate specification',
   specDownloadMarkdown: 'Download as Markdown (.md)',
   specDownloadWord: 'Download as Word (.docx)',
-  specTooltip: 'Answer the AI validator’s question to confirm the process logic, or finish the scenario manually',
   specErrorTitle: 'Specification generation failed',
   specErrorMessage: 'Could not generate the specification. Please try again.',
   closeError: 'Close error message',
@@ -288,7 +278,6 @@ const russian: StudioCopy = {
   refinementErrorFallback: 'Не удалось обновить диаграмму. Исходная схема сохранена — попробуйте уточнить ответ ещё раз.',
   documentErrorFallback: 'Не удалось импортировать документ. Проверьте формат файла и попробуйте ещё раз.',
   validatorTitle: 'Чат-валидатор',
-  finishScenario: 'Завершить сценарий',
   selectOnDiagram: 'Выделить на диаграмме',
   selectOnDiagramTitle: 'Выделите элементы диаграммы, чтобы изменить их с помощью ИИ (Esc — отмена)',
   selectionHint: 'Выберите элементы на диаграмме для изменения',
@@ -299,7 +288,6 @@ const russian: StudioCopy = {
   selectionApplying: 'Применяю…',
   selectionEditFallback: 'Не удалось изменить выделенные элементы. Диаграмма не изменена.',
   selectionNoChange: 'ИИ не внёс изменений в диаграмму. Сформулируйте запрос конкретнее, например укажите, после какого шага что добавить.',
-  finishScenarioTitle: 'Сценарий может быть завершён с ошибками',
   chatEmptyFirstLine: 'Здесь появятся замечания и вопросы',
   chatEmptySecondLine: 'по сгенерированной схеме',
   refiningDiagram: 'Обновляю диаграмму по вашему уточнению…',
@@ -311,7 +299,6 @@ const russian: StudioCopy = {
     'Логика процесса понятна. Нужно ли автоматически уведомлять ответственных лиц после выполнения шага «{{task}}»?',
   ],
   fallbackTaskName: 'этого этапа',
-  finishedByUser: 'Процесс завершен пользователем',
   footerWorkflow: 'ЛОГИКА · СХЕМА · ЭКСПОРТ',
   resizeTitle: 'Зажмите, чтобы изменить размер',
   resizeAria: 'Изменить ширину панели',
@@ -325,7 +312,6 @@ const russian: StudioCopy = {
   diagramImportError: 'Не удалось импортировать BPMN-файл. Проверьте XML и наличие схемы с координатами элементов.',
   svgImportError: 'В SVG не найдены распознаваемые элементы и связи BPMN. Экспортируйте схему из Camunda, bpmn.io или Text-to-BPMN и попробуйте снова.',
   databaseButton: 'Схема БД',
-  validatorTooltip: 'Ответьте на вопрос ИИ-валидатора, чтобы подтвердить логику процесса или завершите сценарий вручную',
   adminUnlimited: 'Разработчик / Безлимит',
   unlimited: 'Безлимит',
   freeQuota: (count) => `Бесплатно: ${count}`,
@@ -375,7 +361,6 @@ const russian: StudioCopy = {
   specGenerate: 'Сгенерировать ТЗ',
   specDownloadMarkdown: 'Скачать в формате Markdown (.md)',
   specDownloadWord: 'Скачать в формате Word (.docx)',
-  specTooltip: 'Ответьте на вопрос ИИ-валидатора, чтобы подтвердить логику процесса или завершите сценарий вручную',
   specErrorTitle: 'Ошибка генерации ТЗ',
   specErrorMessage: 'Не удалось сгенерировать ТЗ. Попробуйте ещё раз.',
   closeError: 'Закрыть сообщение об ошибке',

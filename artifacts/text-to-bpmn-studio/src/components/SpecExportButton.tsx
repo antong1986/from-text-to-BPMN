@@ -7,7 +7,7 @@ import { downloadFile } from '../utils/downloadFile';
 
 import { getUiText, type Language } from '../i18n';
 
-export default function SpecExportButton({xml,sourceDescription,disabled,hasDiagram,language}:{xml:string;sourceDescription:string;disabled:boolean;hasDiagram:boolean;language:Language}) {
+export default function SpecExportButton({xml,sourceDescription,disabled,language}:{xml:string;sourceDescription:string;disabled:boolean;language:Language}) {
   const copy=getUiText(language);
   const [open,setOpen]=useState(false),[error,setError]=useState(false);
   const ref=useRef<HTMLDivElement>(null);
@@ -36,8 +36,8 @@ export default function SpecExportButton({xml,sourceDescription,disabled,hasDiag
     }catch{setError(true);}
   };
   return <div ref={ref} style={{position:'relative'}}>
-    <span style={{display:'inline-flex'}} title={disabled&&hasDiagram?copy.specTooltip:undefined}>
-    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled||specMutation.isPending} onClick={()=>setOpen(v=>!v)} aria-expanded={open} data-testid="button-generate-spec">
+    <span style={{display:'inline-flex'}}>
+    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled} onClick={()=>setOpen(v=>!v)} aria-expanded={open} data-testid="button-generate-spec">
       {specMutation.isPending?<><span className="spin"/>{copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
     </button>
     </span>
