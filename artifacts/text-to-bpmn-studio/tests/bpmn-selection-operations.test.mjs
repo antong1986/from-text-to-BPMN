@@ -81,6 +81,8 @@ function createFakeModeler(nodes, edges) {
         0,
         0,
       );
+      node.width = attributes.width ?? node.width;
+      node.height = attributes.height ?? node.height;
       node.businessObject = businessObject;
       return node;
     },
@@ -204,13 +206,42 @@ test('XOR branch creates labeled main and lower alternative paths without overla
   assert.equal(main.businessObject.name, 'Да');
   assert.equal(branch.businessObject.name, 'Нет');
   assert.equal(rejection.y, 240);
+  assert.equal(gateway.x, nodes[0].x + nodes[0].width + 70);
+  assert.equal(gateway.y, nodes[0].y + (nodes[0].height - gateway.height) / 2);
+  assert.equal(nodes[1].x - (gateway.x + gateway.width), 160);
+  assert.equal(main.waypoints[0].y, main.waypoints[1].y);
+  assert.equal(nodes[0].x, 0);
+  assert.ok(fake.elements.includes(nodes[0]));
   assert.deepEqual(branch.waypoints[0], {
     x: gateway.x + gateway.width / 2,
     y: gateway.y + gateway.height,
   });
-  assert.ok(nodes[1].x >= 320);
-  assert.ok(fake.moveCalls.some(call => call.delta.x >= 160));
+  assert.equal(nodes[1].x, 380);
+  assert.ok(fake.moveCalls.some(call => call.delta.x === 220));
   assert.ok(nodes[3].y > 240);
+});
+
+test('long XOR branch tasks use a taller BPMN shape', () => {
+  const nodes = [
+    createNode('Task_A', 'bpmn:UserTask', 'Перед проверкой', 0, 100),
+    createNode('Task_B', 'bpmn:UserTask', 'Продолжить', 160, 100),
+  ];
+  const fake = createFakeModeler(nodes, [['Task_A', 'Task_B']]);
+  const taskName = 'Передать платеж на ручную проверку офицеру комплаенс';
+
+  applyBpmnSelectionOperations(fake.modeler, [{
+    op: 'add_xor_branch',
+    afterId: 'Task_A',
+    nextId: 'Task_B',
+    gatewayName: 'Проверка пройдена?',
+    mainCondition: 'Да',
+    branchCondition: 'Нет',
+    branchElements: [{ type: 'userTask', name: taskName }],
+  }]);
+
+  const task = fake.elements.find(element => element.businessObject.name === taskName);
+  assert.equal(task.height, 100);
+  assert.equal(task.y, 240);
 });
 
 test('parallel wrapping moves the old branch up and connects new tasks between AND gateways', () => {

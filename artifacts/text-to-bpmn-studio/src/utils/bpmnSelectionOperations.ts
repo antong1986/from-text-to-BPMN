@@ -218,19 +218,20 @@ export function applyBpmnSelectionOperations(
     parent: unknown,
     gatewayType?: 'exclusive' | 'parallel',
     eventType?: 'catch' | 'throw',
+    size?: { width: number; height: number },
   ): DiagramShape => {
     let bpmnType = BPMN_TYPE[type];
     if (type === 'gateway' && gatewayType === 'parallel') bpmnType = 'bpmn:ParallelGateway';
     if (type === 'intermediateEvent' && eventType === 'throw') bpmnType = 'bpmn:IntermediateThrowEvent';
     const businessObject = factory.create(bpmnType, { name });
-    const shape = elementFactory.create('shape', { type: bpmnType, businessObject });
+    const shape = elementFactory.create('shape', { type: bpmnType, businessObject, ...size });
     return modeling.createShape(shape, position, parent) as DiagramShape;
   };
 
   const newElementSize = (element: BpmnSelectionNewElement) => {
     if (element.type === 'gateway') return { width: 50, height: 50 };
     if (element.type === 'end' || element.type === 'intermediateEvent') return { width: 36, height: 36 };
-    return { width: 100, height: 80 };
+    return { width: 100, height: element.name.length > 35 ? 100 : 80 };
   };
 
   const createNewElement = (
@@ -244,6 +245,7 @@ export function applyBpmnSelectionOperations(
     parent,
     element.gatewayType,
     element.eventType,
+    newElementSize(element),
   );
 
   const shiftExistingShapesBelow = (
@@ -471,26 +473,32 @@ export function applyBpmnSelectionOperations(
       operation.nextName,
     );
     const existingCondition = oldConnection.businessObject.name;
+    const gatewaySize = { width: 50, height: 50 };
+    const gatewayPosition = {
+      x: after.x + after.width + 70,
+      y: after.y + (after.height - gatewaySize.height) / 2,
+    };
     const branchRects: Array<{ x: number; y: number; width: number; height: number }> = [];
     let branchX = 0;
-    const branchY = after.y + 140;
+    const branchY = after.y + after.height + 60;
     operation.branchElements.forEach((element, index) => {
       const size = newElementSize(element);
       const x = index === 0
-        ? after.x + after.width + 40 + (50 - size.width) / 2
+        ? gatewayPosition.x + gatewaySize.width / 2 - size.width / 2
         : branchX + 80;
       branchRects.push({ x, y: branchY, ...size });
       branchX = x + size.width;
     });
 
-    shiftShapesRight(next.x, Math.max(160, operation.branchElements.length * 200));
+    const desiredNextX = gatewayPosition.x + gatewaySize.width + 160;
+    shiftShapesRight(next.x, Math.max(0, desiredNextX - next.x));
     shiftExistingShapesBelow(branchRects, new Set([after.businessObject.id]));
     modeling.removeConnection(oldConnection);
 
     const gateway = createShape(
       'gateway',
       operation.gatewayName,
-      { x: after.x + after.width + 40, y: after.y + after.height / 2 - 25 },
+      gatewayPosition,
       after.parent,
       'exclusive',
     );
