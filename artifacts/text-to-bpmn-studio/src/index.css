@@ -151,9 +151,6 @@ button:disabled { cursor: not-allowed; }
 .chat-status { display:flex; align-items:center; gap:8px; color:#26383b; font-size:12px; font-weight:700; }
 .status-dot { width:7px; height:7px; border-radius:50%; background:#c3ceca; }
 .status-dot.active { background:#49a78f; box-shadow:0 0 0 3px #e3f2eb; }
-.finish-btn { background:#fff; border:1px solid #e2ded4; color:#81745a; border-radius:7px; padding:6px 8px; font-size:10px; }
-.finish-btn:hover:not(:disabled) { background:#fbf5e8; }
-.finish-btn:disabled { opacity:.43; }
 .messages { display:flex; flex:1; min-height:100px; flex-direction:column; gap:10px; overflow:auto; padding:14px; }
 .chat-empty { margin:auto; max-width:220px; text-align:center; color:#a0aaa7; font-size:11px; line-height:1.65; }
 .message-row { display:flex; }

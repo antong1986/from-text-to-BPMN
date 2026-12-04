@@ -36,7 +36,6 @@ export interface StudioCopy {
   refinementErrorFallback: string;
   documentErrorFallback: string;
   validatorTitle: string;
-  finishScenario: string;
   selectOnDiagram: string;
   selectOnDiagramTitle: string;
   selectionHint: string;
@@ -47,7 +46,6 @@ export interface StudioCopy {
   selectionApplying: string;
   selectionEditFallback: string;
   selectionNoChange: string;
-  finishScenarioTitle: string;
   chatEmptyFirstLine: string;
   chatEmptySecondLine: string;
   refiningDiagram: string;
@@ -55,7 +53,6 @@ export interface StudioCopy {
   replyAria: string;
   questions: readonly string[];
   fallbackTaskName: string;
-  finishedByUser: string;
   footerWorkflow: string;
   resizeTitle: string;
   resizeAria: string;
@@ -160,7 +157,6 @@ const english: StudioCopy = {
   refinementErrorFallback: 'Could not update the diagram. The original diagram is preserved. Please clarify your response and try again.',
   documentErrorFallback: 'Could not import the document. Check the file format and try again.',
   validatorTitle: 'AI validator',
-  finishScenario: 'Finish scenario',
   selectOnDiagram: 'Select on diagram',
   selectOnDiagramTitle: 'Select diagram elements to change them with AI (Esc to cancel)',
   selectionHint: 'Select diagram elements to change',
@@ -171,7 +167,6 @@ const english: StudioCopy = {
   selectionApplying: 'Applying…',
   selectionEditFallback: 'Could not change the selected elements. The diagram was not modified.',
   selectionNoChange: 'The AI did not change the diagram. Please make the request more specific, e.g. which step to add after which.',
-  finishScenarioTitle: 'The scenario may be finished with errors',
   chatEmptyFirstLine: 'Questions and suggestions about',
   chatEmptySecondLine: 'the generated diagram will appear here',
   refiningDiagram: 'Updating the diagram from your clarification…',
@@ -183,7 +178,6 @@ const english: StudioCopy = {
     'The process logic is clear. Should responsible staff be notified automatically after “{{task}}” is completed?',
   ],
   fallbackTaskName: 'this step',
-  finishedByUser: 'Scenario finished by the user',
   footerWorkflow: 'LOGIC · DIAGRAM · EXPORT',
   resizeTitle: 'Drag to resize the panel',
   resizeAria: 'Resize sidebar',
@@ -288,7 +282,6 @@ const russian: StudioCopy = {
   refinementErrorFallback: 'Не удалось обновить диаграмму. Исходная схема сохранена — попробуйте уточнить ответ ещё раз.',
   documentErrorFallback: 'Не удалось импортировать документ. Проверьте формат файла и попробуйте ещё раз.',
   validatorTitle: 'Чат-валидатор',
-  finishScenario: 'Завершить сценарий',
   selectOnDiagram: 'Выделить на диаграмме',
   selectOnDiagramTitle: 'Выделите элементы диаграммы, чтобы изменить их с помощью ИИ (Esc — отмена)',
   selectionHint: 'Выберите элементы на диаграмме для изменения',
@@ -299,7 +292,6 @@ const russian: StudioCopy = {
   selectionApplying: 'Применяю…',
   selectionEditFallback: 'Не удалось изменить выделенные элементы. Диаграмма не изменена.',
   selectionNoChange: 'ИИ не внёс изменений в диаграмму. Сформулируйте запрос конкретнее, например укажите, после какого шага что добавить.',
-  finishScenarioTitle: 'Сценарий может быть завершён с ошибками',
   chatEmptyFirstLine: 'Здесь появятся замечания и вопросы',
   chatEmptySecondLine: 'по сгенерированной схеме',
   refiningDiagram: 'Обновляю диаграмму по вашему уточнению…',
@@ -311,7 +303,6 @@ const russian: StudioCopy = {
     'Логика процесса понятна. Нужно ли автоматически уведомлять ответственных лиц после выполнения шага «{{task}}»?',
   ],
   fallbackTaskName: 'этого этапа',
-  finishedByUser: 'Процесс завершен пользователем',
   footerWorkflow: 'ЛОГИКА · СХЕМА · ЭКСПОРТ',
   resizeTitle: 'Зажмите, чтобы изменить размер',
   resizeAria: 'Изменить ширину панели',
