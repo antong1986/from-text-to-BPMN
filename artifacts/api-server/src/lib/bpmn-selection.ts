@@ -152,6 +152,79 @@ export function enforceSelectionBoundary(
   return { graph, restored };
 }
 
+/** Validation for edits whose selection could not be matched to XML ids (no boundary to enforce). */
+export function checkUnboundedSelectionEdit(
+  original: XmlProcessGraph,
+  updated: RefinementGraph,
+): { graph: RefinementGraph; restored: number } | { issue: SelectionEditIssue } {
+  const ids = new Set(updated.nodes.map((node) => node.id));
+  if (ids.size !== updated.nodes.length || !updated.nodes.length) return { issue: "invalid-graph" };
+  if (updated.edges.some((edge) => !ids.has(edge.from) || !ids.has(edge.to))) return { issue: "invalid-graph" };
+  if (hasValidGatewayStructure(original.graph) && !hasValidGatewayStructure(updated)) {
+    return { issue: "invalid-gateway-structure" };
+  }
+  const canonical = (value: RefinementGraph) => JSON.stringify({
+    nodes: [...value.nodes].map((node) => [node.id, node.type, node.name, node.gatewayType ?? "", node.eventType ?? ""]).sort(),
+    edges: value.edges.map((edge) => `${edge.from}>${edge.to}:${edge.condition ?? ""}`).sort(),
+  });
+  if (canonical(updated) === canonical(original.graph)) return { issue: "unchanged" };
+  return { graph: updated, restored: 0 };
+}
+
 export function buildSelectionRule(selectedIds: string[]): string {
   return `Пользователь выделил конкретные элементы с ID: [${selectedIds.join(", ")}]. Внеси изменения ТОЛЬКО в эти элементы, их связи или добавь новые шаги строго в эту область согласно запросу. Категорически запрещено менять структуру, названия и координаты остальных невыделенных частей диаграммы`;
+}
+
+export interface SelectedElementDescriptor {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+const normalizeName = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Resolves selected canvas elements to XML ids: first by id (label ids map to their element),
+ * then by visible name. Unresolved descriptors are returned so they can still be described to the model.
+ */
+export function resolveSelectedElements(
+  original: XmlProcessGraph,
+  ids: readonly string[],
+  elements: readonly SelectedElementDescriptor[] = [],
+): { matchedIds: string[]; unresolved: SelectedElementDescriptor[] } {
+  const knownIds = new Set([...original.graph.nodes.map((node) => node.id), ...original.flows.keys()]);
+  const descriptors = new Map<string, SelectedElementDescriptor>();
+  for (const id of ids) {
+    const clean = id.trim().replace(/_label$/, "");
+    if (clean && !descriptors.has(clean)) descriptors.set(clean, { id: clean });
+  }
+  for (const element of elements) {
+    const clean = element.id.trim().replace(/_label$/, "");
+    if (!clean) continue;
+    descriptors.set(clean, { ...descriptors.get(clean), ...element, id: clean });
+  }
+
+  const matched = new Set<string>();
+  const unresolved: SelectedElementDescriptor[] = [];
+  for (const descriptor of descriptors.values()) {
+    if (knownIds.has(descriptor.id)) { matched.add(descriptor.id); continue; }
+    const name = descriptor.name ? normalizeName(descriptor.name) : "";
+    const byName = name ? original.graph.nodes.filter((node) => normalizeName(node.name) === name) : [];
+    if (byName.length === 1) { matched.add(byName[0].id); continue; }
+    if (descriptor.type === "label" || /^bpmn:(Process|Collaboration|Participant|Lane)$/.test(descriptor.type ?? "")) continue;
+    unresolved.push(descriptor);
+  }
+  return { matchedIds: [...matched], unresolved };
+}
+
+export function describeSelectedElements(elements: readonly SelectedElementDescriptor[]): string {
+  return elements.map((element) => {
+    const name = element.name?.trim();
+    const type = element.type?.replace(/^bpmn:/, "");
+    return name ? `"${name}" (ID: ${element.id}${type ? `, ${type}` : ""})` : `${element.id}${type ? ` (${type})` : ""}`;
+  }).join(", ");
+}
+
+export function buildUnresolvedSelectionRule(elements: readonly SelectedElementDescriptor[]): string {
+  return `Пользователь выделил на холсте элементы со следующими названиями/ID: [${describeSelectedElements(elements)}]. Внеси изменения точечно в эту часть процесса, не трогая остальную схему`;
 }

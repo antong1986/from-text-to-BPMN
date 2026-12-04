@@ -16,7 +16,14 @@ import {
   GenerateSpecResponse,
   EditBpmnSelectionBody,
 } from "@workspace/api-zod";
-import { buildSelectionRule, enforceSelectionBoundary, parseXmlProcessGraph } from "../lib/bpmn-selection";
+import {
+  buildSelectionRule,
+  buildUnresolvedSelectionRule,
+  checkUnboundedSelectionEdit,
+  enforceSelectionBoundary,
+  parseXmlProcessGraph,
+  resolveSelectedElements,
+} from "../lib/bpmn-selection";
 import {
   buildBpmnSourceLanguageInstruction,
   detectBpmnSourceLanguage,
@@ -439,17 +446,27 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     res.status(400).json({ error: "Не удалось прочитать BPMN XML текущей диаграммы." });
     return;
   }
-  const knownIds = new Set([...original.graph.nodes.map((node) => node.id), ...original.flows.keys()]);
-  // bpmn-js marquee selection can include label shapes (`<id>_label`) and the root Process/Collaboration:
-  // normalize label ids to their element, drop duplicates and ignore ids that are not flow nodes or sequence flows.
-  const selectedElementIds = [...new Set(
-    input.data.selectedElementIds.map((id) => id.trim().replace(/_label$/, "")).filter(Boolean),
-  )].filter((id) => knownIds.has(id));
-  if (!selectedElementIds.length) {
-    res.status(400).json({ error: "Выделенные элементы не найдены в диаграмме." });
-    return;
+  // bpmn-js selection can include label shapes (`<id>_label`) and root elements, and ids may not match the
+  // XML in edge cases. Never reject the request for that: resolve what we can by id or name and describe the rest.
+  const { matchedIds: selectedElementIds, unresolved } = resolveSelectedElements(
+    original,
+    input.data.selectedElementIds,
+    input.data.selectedElements ?? [],
+  );
+  if (unresolved.length) {
+    req.log.warn({
+      parsedNodes: original.graph.nodes.length,
+      parsedFlows: original.flows.size,
+      matched: selectedElementIds.length,
+      unresolvedSample: unresolved.slice(0, 5).map((element) => element.id),
+    }, "Some selected elements were not found in the BPMN XML");
   }
+  const isBounded = selectedElementIds.length > 0;
   const selectedSet = new Set(selectedElementIds);
+  const selectionRules = [
+    ...(isBounded ? [buildSelectionRule(selectedElementIds)] : []),
+    ...(unresolved.length ? [buildUnresolvedSelectionRule(unresolved)] : []),
+  ].join("\n\n");
 
   const labels = [
     ...original.graph.nodes.map((node) => node.name),
@@ -460,15 +477,17 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     [
       {
         role: "system",
-        content: `${BPMN_SELECTION_EDIT_SYSTEM_PROMPT}\n\n${buildSelectionRule(selectedElementIds)}\n\n${buildBpmnSourceLanguageInstruction(sourceLanguage)}\n\n${buildBpmnRefinementMessageLanguageInstruction(sourceLanguage)}`,
+        content: `${BPMN_SELECTION_EDIT_SYSTEM_PROMPT}\n\n${selectionRules}\n\n${buildBpmnSourceLanguageInstruction(sourceLanguage)}\n\n${buildBpmnRefinementMessageLanguageInstruction(sourceLanguage)}`,
       },
       {
         role: "user",
         content: JSON.stringify({
           selectedNodeIds: selectedElementIds.filter((id) => !original.flows.has(id)),
           selectedFlows: selectedElementIds.filter((id) => original.flows.has(id)).map((id) => ({ id, ...original.flows.get(id) })),
+          ...(unresolved.length ? { selectedOnCanvas: unresolved } : {}),
           request: input.data.prompt.trim(),
           currentGraph: original.graph,
+          ...(isBounded ? {} : { currentXml: input.data.xml }),
         }),
       },
     ],
@@ -495,7 +514,10 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     return;
   }
 
-  const bounded = enforceSelectionBoundary(original, selectedSet, output.data.graph);
+  // Without any resolvable selection there is no boundary to enforce; only keep the existing structural checks.
+  const bounded = isBounded
+    ? enforceSelectionBoundary(original, selectedSet, output.data.graph)
+    : checkUnboundedSelectionEdit(original, output.data.graph);
   const message = hasBpmnLabelsInWrongLanguage([output.data.message], sourceLanguage)
     ? sourceLanguage === "ru" ? "Выделенная область диаграммы обновлена." : "The selected part of the diagram has been updated."
     : output.data.message;

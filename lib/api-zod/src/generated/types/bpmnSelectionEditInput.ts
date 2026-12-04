@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BpmnSelectedElement } from './bpmnSelectedElement';
 
 export interface BpmnSelectionEditInput {
   /**
@@ -14,6 +15,8 @@ export interface BpmnSelectionEditInput {
   xml: string;
   /** @minItems 1 */
   selectedElementIds: string[];
+  /** Selected canvas elements with their visible names and types, used when ids cannot be matched in the XML. */
+  selectedElements?: BpmnSelectedElement[];
   /** @minLength 1 */
   prompt: string;
 }

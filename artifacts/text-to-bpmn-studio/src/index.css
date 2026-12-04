@@ -340,7 +340,7 @@ button:disabled { cursor: not-allowed; }
 .djs-element.ai-selected .djs-visual > :first-child { stroke:#6d4fe0 !important; stroke-width:3px !important; }
 .djs-connection.ai-selected .djs-visual > path { stroke:#6d4fe0 !important; stroke-width:3px !important; }
 .djs-element.ai-selected .djs-outline { stroke:#6d4fe0; stroke-width:1.5px; visibility:visible; }
-.selection-popover { position:fixed; z-index:60; background:#fff; border:1px solid #e3def7; border-radius:10px; box-shadow:0 14px 40px rgba(30,20,70,.2); padding:10px; display:flex; flex-direction:column; gap:8px; }
+.selection-popover { position:fixed; z-index:9999; background:#fff; border:1px solid #e3def7; border-radius:10px; box-shadow:0 14px 40px rgba(30,20,70,.2); padding:10px; display:flex; flex-direction:column; gap:8px; }
 .selection-popover-head { display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:600; color:#4a3b99; }
 .selection-popover-head span { display:inline-flex; align-items:center; gap:5px; }
 .selection-popover-close { background:none; border:0; color:#8a849c; cursor:pointer; padding:2px; display:inline-flex; }

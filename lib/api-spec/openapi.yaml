@@ -628,10 +628,25 @@ components:
           minItems: 1
           items:
             type: string
+        selectedElements:
+          type: array
+          description: Selected canvas elements with their visible names and types, used when ids cannot be matched in the XML.
+          items:
+            $ref: "#/components/schemas/BpmnSelectedElement"
         prompt:
           type: string
           minLength: 1
       required: [xml, selectedElementIds, prompt]
+    BpmnSelectedElement:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+      required: [id]
     BpmnRefineResponse:
       type: object
       properties:

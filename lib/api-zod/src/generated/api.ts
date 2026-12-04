@@ -169,6 +169,11 @@ export const RefineBpmnResponse = zod.object({
 export const EditBpmnSelectionBody = zod.object({
   "xml": zod.string().min(1).describe('Full current BPMN XML from the canvas.'),
   "selectedElementIds": zod.array(zod.string()).min(1),
+  "selectedElements": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string().optional(),
+  "type": zod.string().optional()
+})).optional().describe('Selected canvas elements with their visible names and types, used when ids cannot be matched in the XML.'),
   "prompt": zod.string().min(1)
 })
 

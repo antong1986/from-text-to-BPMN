@@ -18,10 +18,11 @@ type DiagramElement = {
   type:string;
   x?:number;y?:number;width?:number;height?:number;
   waypoints?:Array<{x:number;y:number}>;
-  businessObject?:{id?:string;$type?:string;$instanceOf?:(type:string)=>boolean};
+  businessObject?:{id?:string;name?:string;$type?:string;$instanceOf?:(type:string)=>boolean};
 };
 type ElementRegistryApi = {getAll:()=>DiagramElement[]};
 export type SelectionAnchor = {clientX:number;clientY:number};
+export type SelectedDiagramElement = {id:string;name?:string;type?:string};
 type Marquee = {startX:number;startY:number;x:number;y:number};
 const SELECTION_MARKER='ai-selected';
 const DRAG_THRESHOLD=4;
@@ -56,7 +57,7 @@ export default function BPMNViewer({
   highlightedIds?:string[];
   /** Import version whose re-render should keep the current zoom and scroll instead of fitting the viewport. */
   preserveViewportVersion?:number;
-  onSelectionComplete?:(ids:string[],anchor:SelectionAnchor)=>void;
+  onSelectionComplete?:(elements:SelectedDiagramElement[],anchor:SelectionAnchor)=>void;
 }) {
   const copy=getUiText(language);
   const host = useRef<HTMLDivElement>(null);
@@ -259,9 +260,15 @@ export default function BPMNViewer({
     );
   };
   // Ids sent to the API: the BPMN XML id (businessObject.id), never label or root elements, without duplicates.
-  const toSelectionIds=(elements:DiagramElement[]):string[]=>[...new Set(elements.map(element=>
-    (element.businessObject?.id||element.id).replace(/_label$/,''),
-  ))];
+  const toSelectionIds=(elements:DiagramElement[]):SelectedDiagramElement[]=>{
+    const byId=new Map<string,SelectedDiagramElement>();
+    elements.forEach(element=>{
+      const id=(element.businessObject?.id||element.id).replace(/_label$/,'');
+      const name=element.businessObject?.name?.trim();
+      if(!byId.has(id))byId.set(id,{id,...(name?{name}:{}),type:element.businessObject?.$type||element.type});
+    });
+    return [...byId.values()];
+  };
   const toDiagramPoint=(clientX:number,clientY:number)=>{
     const instance=modeler.current,stage=host.current;
     if(!instance||!stage)return null;
@@ -269,7 +276,7 @@ export default function BPMNViewer({
     const box=instance.get<CanvasApi>('canvas').viewbox();
     return {x:box.x+(clientX-rect.left)/box.scale,y:box.y+(clientY-rect.top)/box.scale,scale:box.scale};
   };
-  const elementsInMarquee=(box:Marquee):string[]=>{
+  const elementsInMarquee=(box:Marquee):SelectedDiagramElement[]=>{
     const a=toDiagramPoint(Math.min(box.startX,box.x),Math.min(box.startY,box.y));
     const b=toDiagramPoint(Math.max(box.startX,box.x),Math.max(box.startY,box.y));
     if(!a||!b)return [];
@@ -280,7 +287,7 @@ export default function BPMNViewer({
       return x<b.x&&x+width>a.x&&y<b.y&&y+height>a.y;
     }));
   };
-  const elementAtPoint=(clientX:number,clientY:number):string[]=>{
+  const elementAtPoint=(clientX:number,clientY:number):SelectedDiagramElement[]=>{
     const point=toDiagramPoint(clientX,clientY);
     if(!point)return [];
     const tolerance=6/point.scale;
@@ -315,7 +322,7 @@ export default function BPMNViewer({
     if(!marquee)return;
     const next={...marquee,x:event.clientX,y:event.clientY};
     setMarquee(next);
-    if(Math.abs(next.x-next.startX)>DRAG_THRESHOLD||Math.abs(next.y-next.startY)>DRAG_THRESHOLD)setLiveSelection(elementsInMarquee(next));
+    if(Math.abs(next.x-next.startX)>DRAG_THRESHOLD||Math.abs(next.y-next.startY)>DRAG_THRESHOLD)setLiveSelection(elementsInMarquee(next).map(element=>element.id));
   };
   const handleSelectionPointerUp=(event:ReactPointerEvent<HTMLDivElement>)=>{
     if(!marquee)return;

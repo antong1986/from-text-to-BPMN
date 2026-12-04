@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
 import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph } from '@workspace/api-client-react';
-import BPMNViewer, { type SelectionAnchor } from './components/BPMNViewer';
+import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from './components/BPMNViewer';
 import SelectionPromptPopover from './components/SelectionPromptPopover';
 import { applySelectionEditToXml } from './utils/selectionEdit';
 import SpecExportButton from './components/SpecExportButton';
@@ -162,7 +162,8 @@ function StudioApp(){
   const refine=useRefineBpmn();
   const editSelection=useEditBpmnSelection();
   const [isSelectionMode,setIsSelectionMode]=useState(false);
-  const [selectedElementIds,setSelectedElementIds]=useState<string[]>([]);
+  const [selectedElements,setSelectedElements]=useState<SelectedDiagramElement[]>([]);
+  const selectedElementIds=selectedElements.map(element=>element.id);
   const [selectionAnchor,setSelectionAnchor]=useState<SelectionAnchor|null>(null);
   const [selectionError,setSelectionError]=useState('');
   const [isSelectionPending,setIsSelectionPending]=useState(false);
@@ -495,15 +496,15 @@ function StudioApp(){
   const canSelectOnDiagram=hasGenerated&&graph.nodes.length>0&&!isReplyPending&&!isDocumentUploading&&!isSelectionPending;
   const closeSelection=()=>{
     selectionRequestId.current+=1;
-    setIsSelectionMode(false);setSelectedElementIds([]);setSelectionAnchor(null);setSelectionError('');setIsSelectionPending(false);
+    setIsSelectionMode(false);setSelectedElements([]);setSelectionAnchor(null);setSelectionError('');setIsSelectionPending(false);
   };
   const toggleSelectionMode=()=>{
     if(isSelectionMode||selectedElementIds.length){closeSelection();return;}
     if(!canSelectOnDiagram)return;
     setSelectionError('');setIsSelectionMode(true);
   };
-  const handleSelectionComplete=(ids:string[],anchor:SelectionAnchor)=>{
-    setIsSelectionMode(false);setSelectedElementIds(ids);setSelectionAnchor(anchor);setSelectionError('');
+  const handleSelectionComplete=(elements:SelectedDiagramElement[],anchor:SelectionAnchor)=>{
+    setIsSelectionMode(false);setSelectedElements(elements);setSelectionAnchor(anchor);setSelectionError('');
   };
   useEffect(()=>{
     if(!isSelectionMode&&!selectedElementIds.length)return;
@@ -523,7 +524,7 @@ function StudioApp(){
     try{
       const baselineXml=await flushDiagramXml.current?.()??currentXmlRef.current;
       const baselineGraph=extractBpmnXmlModel(baselineXml).graph;
-      const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,prompt}});
+      const result=await editSelection.mutateAsync({data:{xml:baselineXml,selectedElementIds,selectedElements,prompt}});
       if(requestId!==selectionRequestId.current)return;
       const applied=applySelectionEditToXml(baselineXml,result.graph);
       setRollbackSnapshot({
@@ -539,7 +540,7 @@ function StudioApp(){
       replaceDiagramXml(applied.xml);
       setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
       setIsValidated(true);setSqlSchema(null);
-      setIsSelectionPending(false);setSelectedElementIds([]);setSelectionAnchor(null);
+      setIsSelectionPending(false);setSelectedElements([]);setSelectionAnchor(null);
       await refreshAuth();
     }catch(error){
       if(requestId!==selectionRequestId.current)return;
@@ -755,7 +756,7 @@ function StudioApp(){
           preserveViewportVersion={preserveViewportVersion}
           onSelectionComplete={handleSelectionComplete}
         />
-        {selectedElementIds.length>0&&<SelectionPromptPopover
+        {selectedElementIds.length>0&&createPortal(<SelectionPromptPopover
           anchor={selectionAnchor}
           count={selectedElementIds.length}
           copy={copy}
@@ -763,7 +764,7 @@ function StudioApp(){
           error={selectionError}
           onApply={prompt=>void handleSelectionApply(prompt)}
           onCancel={closeSelection}
-        />}
+        />,document.body)}
         {diagramImportError&&<div className="canvas-import-error" role="alert" data-testid="status-diagram-import-error">{diagramImportError}</div>}
         <button type="button" className="canvas-clear" onClick={handleClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>

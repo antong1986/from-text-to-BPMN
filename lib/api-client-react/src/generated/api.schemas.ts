@@ -118,6 +118,12 @@ export interface DocumentUploadResponse {
   graph: BpmnGraph;
 }
 
+export interface BpmnSelectedElement {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
 export interface BpmnSelectionEditInput {
   /**
      * Full current BPMN XML from the canvas.
@@ -126,6 +132,8 @@ export interface BpmnSelectionEditInput {
   xml: string;
   /** @minItems 1 */
   selectedElementIds: string[];
+  /** Selected canvas elements with their visible names and types, used when ids cannot be matched in the XML. */
+  selectedElements?: BpmnSelectedElement[];
   /** @minLength 1 */
   prompt: string;
 }
