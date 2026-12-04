@@ -66,6 +66,8 @@ export interface StudioCopy {
   diagramImportError: string;
   svgImportError: string;
   databaseButton: string;
+  sqlGenerating: string;
+  sqlGenerationError: string;
   validatorTooltip: string;
   adminUnlimited: string;
   unlimited: string;
@@ -212,6 +214,8 @@ const english: StudioCopy = {
   bpmnDrawing: 'BPMN 2.0 DIAGRAM',
   sqlTitle: 'Database schema',
   sqlDescription: 'DDL generated from the current BPMN diagram',
+  sqlGenerating: 'Generating schema…',
+  sqlGenerationError: 'Could not generate the SQL schema. Check the diagram and try again.',
   copied: 'Copied',
   copySql: 'Copy SQL',
   close: 'Close',
@@ -337,6 +341,8 @@ const russian: StudioCopy = {
   bpmnDrawing: 'ЧЕРТЁЖ BPMN 2.0',
   sqlTitle: 'Схема базы данных',
   sqlDescription: 'DDL сгенерирован по текущей BPMN-диаграмме',
+  sqlGenerating: 'Формирую схему…',
+  sqlGenerationError: 'Не удалось сформировать SQL-схему. Проверьте диаграмму и повторите попытку.',
   copied: 'Скопировано',
   copySql: 'Копировать SQL',
   close: 'Закрыть',

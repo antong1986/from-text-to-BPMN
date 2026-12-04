@@ -410,13 +410,40 @@ export interface BpmnRefineResponse {
 }
 
 export interface BpmnSpecInput {
-  graph: BpmnGraph;
+  /**
+     * Current BPMN XML exported from the live modeler.
+     * @minLength 1
+     * @maxLength 900000
+     */
+  xml: string;
   /** Original process description, used to match the specification language. */
   sourceDescription?: string;
 }
 
 export interface BpmnSpecResponse {
   spec: string;
+}
+
+export type BpmnSqlSchemaInputLanguage = typeof BpmnSqlSchemaInputLanguage[keyof typeof BpmnSqlSchemaInputLanguage];
+
+
+export const BpmnSqlSchemaInputLanguage = {
+  en: 'en',
+  ru: 'ru',
+} as const;
+
+export interface BpmnSqlSchemaInput {
+  /**
+     * Current BPMN XML exported from the live modeler.
+     * @minLength 1
+     * @maxLength 900000
+     */
+  xml: string;
+  language?: BpmnSqlSchemaInputLanguage;
+}
+
+export interface BpmnSqlSchemaResponse {
+  sql: string;
 }
 
 export interface AdminStatsResponse {

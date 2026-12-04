@@ -5,10 +5,14 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { BpmnGraph } from './bpmnGraph';
 
 export interface BpmnSpecInput {
-  graph: BpmnGraph;
+  /**
+     * Current BPMN XML exported from the live modeler.
+     * @minLength 1
+     * @maxLength 900000
+     */
+  xml: string;
   /** Original process description, used to match the specification language. */
   sourceDescription?: string;
 }

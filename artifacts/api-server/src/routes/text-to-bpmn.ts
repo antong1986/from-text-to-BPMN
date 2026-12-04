@@ -14,6 +14,8 @@ import {
   RefineBpmnResponse,
   GenerateSpecBody,
   GenerateSpecResponse,
+  GenerateSqlSchemaBody,
+  GenerateSqlSchemaResponse,
   EditBpmnSelectionBody,
   EditBpmnSelectionResponse,
 } from "@workspace/api-zod";
@@ -29,6 +31,7 @@ import {
   detectBpmnSourceLanguage,
   hasBpmnLabelsInWrongLanguage,
 } from "../lib/bpmn-xml";
+import { generateBpmnSqlSchema } from "../lib/bpmn-sql-schema";
 import {
   BPMN_GRAPH_SYSTEM_PROMPT,
   BPMN_REFINEMENT_SYSTEM_PROMPT,
@@ -557,13 +560,21 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
 router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> => {
   const input = GenerateSpecBody.safeParse(req.body);
   if (!input.success) {
-    res.status(400).json({ error: "A valid BPMN graph is required." });
+    res.status(400).json({ error: "A valid BPMN XML document is required." });
+    return;
+  }
+
+  let graph: Awaited<ReturnType<typeof parseXmlProcessGraph>>["graph"];
+  try {
+    graph = (await parseXmlProcessGraph(input.data.xml)).graph;
+  } catch {
+    res.status(400).json({ error: "A valid BPMN XML document with a process is required." });
     return;
   }
 
   const graphLanguageSource = [
-    ...input.data.graph.nodes.map((node) => node.name),
-    ...input.data.graph.edges.map((edge) => edge.condition ?? ""),
+    ...graph.nodes.map((node) => node.name),
+    ...graph.edges.map((edge) => edge.condition ?? ""),
   ].join("\n");
   const sourceLanguage = detectBpmnSourceLanguage(
     input.data.sourceDescription?.trim() || graphLanguageSource,
@@ -577,7 +588,7 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
       },
       {
         role: "user",
-        content: `JSON-граф процесса:\n${JSON.stringify(input.data.graph, null, 2)}`,
+        content: `JSON-граф текущего BPMN XML:\n${JSON.stringify(graph, null, 2)}`,
       },
     ],
     req,
@@ -607,6 +618,28 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
     return;
   }
   res.json(output.data);
+});
+
+router.post("/generate-sql-schema", async (req, res): Promise<void> => {
+  const input = GenerateSqlSchemaBody.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: "A valid BPMN XML document is required." });
+    return;
+  }
+
+  try {
+    const { graph } = await parseXmlProcessGraph(input.data.xml);
+    const output = GenerateSqlSchemaResponse.safeParse({
+      sql: generateBpmnSqlSchema(graph, input.data.language ?? "en"),
+    });
+    if (!output.success) {
+      res.status(500).json({ error: "Could not generate the SQL schema." });
+      return;
+    }
+    res.json(output.data);
+  } catch {
+    res.status(400).json({ error: "A valid BPMN XML document with a process is required." });
+  }
 });
 
 export default router;

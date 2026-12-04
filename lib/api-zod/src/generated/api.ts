@@ -254,28 +254,36 @@ export const EditBpmnSelectionResponse = zod.object({
 
 
 /**
- * @summary Generate a technical specification from a BPMN graph
+ * @summary Generate a technical specification from BPMN XML
  */
+export const generateSpecBodyXmlMax = 900000;
+
+
+
 export const GenerateSpecBody = zod.object({
-  "graph": zod.object({
-  "nodes": zod.array(zod.object({
-  "id": zod.string(),
-  "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
-  "gatewayType": zod.enum(['exclusive', 'parallel']).optional().describe('Gateway semantics for gateway nodes; omitted values default to exclusive.'),
-  "eventType": zod.enum(['catch', 'throw']).optional().describe('Direction for intermediate events; omitted values default to catch.'),
-  "name": zod.string()
-})),
-  "edges": zod.array(zod.object({
-  "from": zod.string(),
-  "to": zod.string(),
-  "condition": zod.string().optional()
-}))
-}),
+  "xml": zod.string().min(1).max(generateSpecBodyXmlMax).describe('Current BPMN XML exported from the live modeler.'),
   "sourceDescription": zod.string().optional().describe('Original process description, used to match the specification language.')
 })
 
 export const GenerateSpecResponse = zod.object({
   "spec": zod.string()
+})
+
+
+/**
+ * @summary Generate a SQL schema from BPMN XML
+ */
+export const generateSqlSchemaBodyXmlMax = 900000;
+
+
+
+export const GenerateSqlSchemaBody = zod.object({
+  "xml": zod.string().min(1).max(generateSqlSchemaBodyXmlMax).describe('Current BPMN XML exported from the live modeler.'),
+  "language": zod.enum(['en', 'ru']).optional()
+})
+
+export const GenerateSqlSchemaResponse = zod.object({
+  "sql": zod.string()
 })
 
 

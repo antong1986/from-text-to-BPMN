@@ -38,7 +38,7 @@ Turns written business-process descriptions into editable BPMN diagrams and tech
 ## Product
 
 - Create BPMN diagrams from process descriptions, edit the diagram, and export BPMN XML, SVG, SQL schema, Markdown, and DOCX.
-- Generate a technical specification from the current process graph.
+- Generate a technical specification and SQL schema from the current BPMN XML.
 
 ## User preferences
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
-import { useEditBpmnSelection, useRefineBpmn, useUploadDocument, type BpmnGraph, type BpmnSelectionOperation } from '@workspace/api-client-react';
+import { useEditBpmnSelection, useGenerateSqlSchema, useRefineBpmn, useUploadDocument, type BpmnGraph, type BpmnSelectionOperation } from '@workspace/api-client-react';
 import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from './components/BPMNViewer';
 import SelectionPromptPopover from './components/SelectionPromptPopover';
 import SpecExportButton from './components/SpecExportButton';
@@ -15,7 +15,6 @@ import {
 } from './utils/bpmnBuilder';
 import { convertSvgToBpmnXml } from './utils/svgToBpmnXml';
 import { MINIMAL_BPMN_XML } from './utils/mockBpmn';
-import { generateSqlSchema } from './utils/generateSqlSchema';
 import { parseGeneratedGraph } from './utils/parseGeneratedGraph';
 import { detectSourceLanguage, getInitialLanguage, getUiText, localizeKnownError, type Language } from './i18n';
 
@@ -164,6 +163,7 @@ function StudioApp(){
   const [chatInput,setChatInput]=useState('');
   const [isValidated,setIsValidated]=useState(false);
   const [sqlSchema,setSqlSchema]=useState<string|null>(null);
+  const [sqlSchemaError,setSqlSchemaError]=useState('');
   const [isCopied,setIsCopied]=useState(false);
   const [aiError,setAiError]=useState('');
   const [isReplyPending,setIsReplyPending]=useState(false);
@@ -185,6 +185,8 @@ function StudioApp(){
   const uploadRequestId=useRef(0);
   const currentXmlRef=useRef(MINIMAL_BPMN_XML);
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
+  const sqlSourceXmlRef=useRef<string|null>(null);
+  const sqlSchemaRequestId=useRef(0);
   const selectionEditor=useRef<((operations:BpmnSelectionOperation[])=>Promise<string>)|null>(null);
   const documentInput=useRef<HTMLInputElement>(null);
   const diagramInput=useRef<HTMLInputElement>(null);
@@ -202,6 +204,7 @@ function StudioApp(){
   const [isSelectionPending,setIsSelectionPending]=useState(false);
   const selectionRequestId=useRef(0);
   const uploadDocument=useUploadDocument();
+  const sqlSchemaMutation=useGenerateSqlSchema();
   const busy=isGenerating;
   const hasAiMessage=chatMessages.some(m=>m.sender==='ai');
   const hasTextToClear=Boolean(userInput||chatInput||chatMessages.length||aiError);
@@ -218,6 +221,42 @@ function StudioApp(){
   };
   const registerDiagramXmlFlush=(flush:(()=>Promise<string>)|null)=>{
     flushDiagramXml.current=flush;
+  };
+  const getCurrentDiagramXml=useCallback(async()=>{
+    const liveXml=await flushDiagramXml.current?.();
+    return liveXml??currentXmlRef.current;
+  },[]);
+  const clearSqlSchema=()=>{
+    sqlSchemaRequestId.current+=1;
+    sqlSourceXmlRef.current=null;
+    setSqlSchema(null);
+    setSqlSchemaError('');
+    setIsCopied(false);
+  };
+  const requestSqlSchema=useCallback(async(xml:string,targetLanguage:Language)=>{
+    const requestId=++sqlSchemaRequestId.current;
+    setSqlSchemaError('');
+    try{
+      const result=await sqlSchemaMutation.mutateAsync({data:{xml,language:targetLanguage}});
+      if(requestId!==sqlSchemaRequestId.current)return;
+      setSqlSchema(result.sql);
+    }catch(error){
+      if(requestId!==sqlSchemaRequestId.current)return;
+      setSqlSchema(null);
+      setSqlSchemaError(getErrorText(error)??getUiText(targetLanguage).sqlGenerationError);
+    }
+  },[sqlSchemaMutation.mutateAsync]);
+  const handleGenerateSqlSchema=async()=>{
+    sqlSourceXmlRef.current=null;
+    setSqlSchema(null);
+    setSqlSchemaError('');
+    try{
+      const xml=await getCurrentDiagramXml();
+      sqlSourceXmlRef.current=xml;
+      await requestSqlSchema(xml,language);
+    }catch(error){
+      setSqlSchemaError(getErrorText(error)??copy.sqlGenerationError);
+    }
   };
   const registerSelectionEditor=useCallback((editor:((operations:BpmnSelectionOperation[])=>Promise<string>)|null)=>{
     selectionEditor.current=editor;
@@ -362,8 +401,9 @@ function StudioApp(){
     try{window.localStorage.setItem('text-to-bpmn-language',language);}catch{/* Storage may be unavailable. */}
   },[language,copy]);
   useEffect(()=>{
-    setSqlSchema(current=>current===null?null:generateSqlSchema(currentXml,language));
-  },[language]);
+    const xml=sqlSourceXmlRef.current;
+    if(xml)void requestSqlSchema(xml,language);
+  },[language,requestSqlSchema]);
   useEffect(()=>()=>{replyRequestId.current+=1;uploadRequestId.current+=1;},[]);
   useEffect(()=>{
     if(!isResizing)return;
@@ -384,7 +424,7 @@ function StudioApp(){
     const task=generatedGraph.nodes.find(n=>n.type==='userTask'||n.type==='serviceTask')?.name||conversationCopy.fallbackTaskName;
     const question=conversationCopy.questions[Math.floor(Math.random()*conversationCopy.questions.length)].replace('{{task}}',task);
     setChatMessages([{sender:'ai',text:question}]);setChatInput('');setIsValidated(false);
-    setSqlSchema(null);
+    clearSqlSchema();
   };
 
   const handleGenerate=async()=>{
@@ -457,7 +497,7 @@ function StudioApp(){
       setChatInput('');
       setRollbackSnapshot(null);
       setIsValidated(false);
-      setSqlSchema(null);
+      clearSqlSchema();
       setAiError('');
     }catch(error){
       setDiagramImportError(diagramImportFormat.current==='svg'
@@ -504,7 +544,7 @@ function StudioApp(){
       const updatedXml=buildSingleProcessDiagramXml(mergedGraph,sourceLanguage);
       setGraph(extractBpmnXmlModel(updatedXml).graph);replaceDiagramXml(updatedXml);
       setChatMessages(v=>[...v,{sender:'ai',text:result.message,canRollback:true}]);
-      setIsValidated(true);setSqlSchema(null);
+      setIsValidated(true);clearSqlSchema();
       await refreshAuth();
     }catch(error){
       if(requestId!==replyRequestId.current)return;
@@ -520,7 +560,10 @@ function StudioApp(){
     replaceDiagramXml(rollbackSnapshot.xml);
     setChatMessages(rollbackSnapshot.chatMessages);
     setIsValidated(rollbackSnapshot.isValidated);
+    sqlSourceXmlRef.current=rollbackSnapshot.sqlSchema?rollbackSnapshot.xml:null;
+    sqlSchemaRequestId.current+=1;
     setSqlSchema(rollbackSnapshot.sqlSchema);
+    setSqlSchemaError('');
     setChatInput('');
     setIsReplyPending(false);
     setRollbackSnapshot(null);
@@ -584,7 +627,7 @@ function StudioApp(){
       });
       setGraph(updatedGraph);
       setChatMessages(v=>[...v,{sender:'user',text:prompt},{sender:'ai',text:result.message,canRollback:true}]);
-      setIsValidated(true);setSqlSchema(null);
+      setIsValidated(true);clearSqlSchema();
       setIsSelectionPending(false);setSelectedElements([]);setSelectionAnchor(null);
       await refreshAuth();
     }catch(error){
@@ -598,7 +641,7 @@ function StudioApp(){
     uploadRequestId.current+=1;
     replyRequestId.current+=1;
     replaceDiagramXml(MINIMAL_BPMN_XML);setGraph({nodes:[],edges:[]});setHasGenerated(false);setChatMessages([]);
-    setChatInput('');setIsValidated(false);setSqlSchema(null);setRollbackSnapshot(null);setIsReplyPending(false);setIsDocumentUploading(false);
+    setChatInput('');setIsValidated(false);clearSqlSchema();setRollbackSnapshot(null);setIsReplyPending(false);setIsDocumentUploading(false);
   };
   const copySql=async()=>{
     if(!sqlSchema)return;
@@ -729,8 +772,8 @@ function StudioApp(){
               aria-label={copy.importDiagram}
             />
           </div>
-          <button type="button" className="secondary-btn" disabled={!isValidated} onClick={()=>setSqlSchema(generateSqlSchema(currentXml,language))} title={!isValidated&&hasGenerated?copy.validatorTooltip:undefined} data-testid="button-generate-sql">{copy.databaseButton}</button>
-          <SpecExportButton xml={currentXml} sourceDescription={userInput} disabled={!isValidated} hasDiagram={hasGenerated} language={language}/>
+          <button type="button" className="secondary-btn" disabled={!hasGenerated||sqlSchemaMutation.isPending} onClick={()=>void handleGenerateSqlSchema()} data-testid="button-generate-sql">{sqlSchemaMutation.isPending?<><span className="spin"/>{copy.sqlGenerating}</>:copy.databaseButton}</button>
+          <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} language={language}/>
           {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control" ref={paymentMenuRef}>
             <button
               type="button"
@@ -809,13 +852,13 @@ function StudioApp(){
       </div>
       <footer className="footer-note"><span data-testid="status-validation">{isValidated?<><Check size={11} style={{verticalAlign:'-2px',marginRight:4}}/>{copy.validated}</>:copy.waitingForValidator}</span><span>{copy.bpmnDrawing}</span></footer>
     </main>
-    {sqlSchema!==null&&<div className="modal-backdrop" onClick={()=>setSqlSchema(null)} role="presentation">
+    {(sqlSchema!==null||sqlSchemaError)&&<div className="modal-backdrop" onClick={clearSqlSchema} role="presentation">
       <div className="sql-modal" role="dialog" aria-modal="true" aria-labelledby="sql-heading" onClick={e=>e.stopPropagation()}>
         <div className="modal-head"><div><h2 id="sql-heading">{copy.sqlTitle}</h2><p>{copy.sqlDescription}</p></div><div className="modal-actions">
-          <button type="button" onClick={()=>void copySql()} data-testid="button-copy-sql">{isCopied?copy.copied:copy.copySql}</button>
-          <button type="button" onClick={()=>setSqlSchema(null)} data-testid="button-close-sql">{copy.close}</button>
+          <button type="button" onClick={()=>void copySql()} disabled={!sqlSchema||sqlSchemaMutation.isPending} data-testid="button-copy-sql">{isCopied?copy.copied:copy.copySql}</button>
+          <button type="button" onClick={clearSqlSchema} data-testid="button-close-sql">{copy.close}</button>
         </div></div>
-        <pre className="sql-code" data-testid="result-sql-schema"><code>{sqlSchema}</code></pre>
+        {sqlSchemaError?<div className="error-box" role="alert">{sqlSchemaError}</div>:<pre className="sql-code" data-testid="result-sql-schema"><code>{sqlSchema}</code></pre>}
       </div>
     </div>}
     {isLemonCheckoutOpen&&createPortal(
