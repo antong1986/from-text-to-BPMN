@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import BpmnModeler from 'bpmn-js/lib/Modeler';
 import { Download } from 'lucide-react';
 import { downloadFile } from '../utils/downloadFile';
+import { embedBpmnXmlInSvg } from '../utils/svgToBpmnXml';
 import { taskChooserPaletteModule } from './taskChooserPalette';
 import { getUiText, translateBpmnUi, type Language } from '../i18n';
 
@@ -200,7 +201,15 @@ export default function BPMNViewer({
     if(!modeler.current)return;setExportError(null);
     try{
       if(kind==='xml'){const result=await modeler.current.saveXML({format:true});if(!result.xml)throw new Error();downloadFile(result.xml,'application/bpmn20-xml;charset=UTF-8','diagram.bpmn');}
-      else {const result=await modeler.current.saveSVG();if(!result.svg)throw new Error();downloadFile(result.svg,'image/svg+xml;charset=UTF-8','diagram.svg');}
+      else {
+        const [svgResult,xmlResult]=await Promise.all([
+          modeler.current.saveSVG(),
+          modeler.current.saveXML({format:true}),
+        ]);
+        if(!svgResult.svg||!xmlResult.xml)throw new Error();
+        const svgWithSource=embedBpmnXmlInSvg(svgResult.svg,xmlResult.xml);
+        downloadFile(svgWithSource,'image/svg+xml;charset=UTF-8','diagram.svg');
+      }
     }catch{setExportError(kind);}
   };
   return <div className="bpmn-stage" data-testid="bpmn-stage">

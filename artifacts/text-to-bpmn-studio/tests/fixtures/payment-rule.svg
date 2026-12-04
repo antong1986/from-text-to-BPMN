@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="190" viewBox="0 0 1100 190">
+  <g class="djs-group">
+    <g class="djs-element djs-shape" data-element-id="StartEvent_1" transform="matrix(1 0 0 1 25 82)">
+      <g class="djs-visual"><circle cx="12" cy="12" r="11"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="Gateway_1" transform="matrix(1 0 0 1 145 78)">
+      <g class="djs-visual"><path d="M 15,0 L 30,15 L 15,30 L 0,15 Z"/><path d="M 10,10 L 20,20 M 20,10 L 10,20"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="Task_1" transform="matrix(1 0 0 1 260 65)">
+      <g class="djs-visual"><rect x="0" y="0" width="76" height="52" rx="8"/><path d="M 8,8 L 13,8 L 13,13 L 8,13 Z"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="ServiceTask_1" transform="matrix(1 0 0 1 385 65)">
+      <g class="djs-visual"><rect x="0" y="0" width="76" height="52" rx="8"/><path d="M 8,8 L 13,8 L 13,13 L 8,13 Z"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="Gateway_2" transform="matrix(1 0 0 1 510 78)">
+      <g class="djs-visual"><path d="M 15,0 L 30,15 L 15,30 L 0,15 Z"/><path d="M 10,10 L 20,20 M 20,10 L 10,20"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="Task_2" transform="matrix(1 0 0 1 635 65)">
+      <g class="djs-visual"><rect x="0" y="0" width="76" height="52" rx="8"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="ServiceTask_2" transform="matrix(1 0 0 1 760 65)">
+      <g class="djs-visual"><rect x="0" y="0" width="76" height="52" rx="8"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="ServiceTask_3" transform="matrix(1 0 0 1 885 65)">
+      <g class="djs-visual"><rect x="0" y="0" width="76" height="52" rx="8"/></g>
+    </g>
+    <g class="djs-element djs-shape" data-element-id="EndEvent_1" transform="matrix(1 0 0 1 1010 82)">
+      <g class="djs-visual"><circle cx="12" cy="12" r="11"/><circle cx="12" cy="12" r="8"/></g>
+    </g>
+
+    <g class="djs-element djs-connection" data-element-id="Flow_1">
+      <g class="djs-visual"><path d="M 48,94 L 145,94"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_2">
+      <g class="djs-visual"><path d="M 175,93 L 260,91"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_3">
+      <g class="djs-visual"><path d="M 336,91 L 385,91"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_4">
+      <g class="djs-visual"><path d="M 461,91 L 510,93"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_5">
+      <g class="djs-visual"><path d="M 525,78 L 525,31 L 160,31 L 160,78"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_6">
+      <g class="djs-visual"><path d="M 540,93 L 635,91"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_7">
+      <g class="djs-visual"><path d="M 711,91 L 760,91"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_8">
+      <g class="djs-visual"><path d="M 836,91 L 885,91"/></g>
+    </g>
+    <g class="djs-element djs-connection" data-element-id="Flow_9">
+      <g class="djs-visual"><path d="M 961,91 L 1010,94"/></g>
+    </g>
+
+    <g class="djs-element djs-label" data-element-id="StartEvent_1_label"><text>Старт настройки</text></g>
+    <g class="djs-element djs-label" data-element-id="Task_1_label"><text>Заполнить параметры платежа</text></g>
+    <g class="djs-element djs-label" data-element-id="ServiceTask_1_label"><text>Валидировать параметры</text></g>
+    <g class="djs-element djs-label" data-element-id="Gateway_2_label"><text>Корректно?</text></g>
+    <g class="djs-element djs-label" data-element-id="Flow_5_label"><text>Нет</text></g>
+    <g class="djs-element djs-label" data-element-id="Flow_6_label"><text>Да</text></g>
+    <g class="djs-element djs-label" data-element-id="Task_2_label"><text>Подписать заявление</text></g>
+    <g class="djs-element djs-label" data-element-id="ServiceTask_2_label"><text>Сохранить правило в БД</text></g>
+    <g class="djs-element djs-label" data-element-id="ServiceTask_3_label"><text>Передать подписку в АБС</text></g>
+    <g class="djs-element djs-label" data-element-id="EndEvent_1_label"><text>Правило активно</text></g>
+  </g>
+</svg>
