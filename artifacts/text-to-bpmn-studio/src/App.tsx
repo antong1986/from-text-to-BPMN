@@ -181,6 +181,7 @@ function StudioApp(){
   const [authStatus,setAuthStatus]=useState<AuthStatus|null>(null);
   const [isAuthPromptOpen,setIsAuthPromptOpen]=useState(false);
   const [isPremiumPromptOpen,setIsPremiumPromptOpen]=useState(false);
+  const [isClearConfirmOpen,setIsClearConfirmOpen]=useState(false);
   const [isPaymentMenuOpen,setIsPaymentMenuOpen]=useState(false);
   const [isPaymentPending,setIsPaymentPending]=useState(false);
   const [isLemonCheckoutOpen,setIsLemonCheckoutOpen]=useState(false);
@@ -414,6 +415,14 @@ function StudioApp(){
       document.removeEventListener('keydown',onKeyDown);
     };
   },[isPaymentMenuOpen]);
+  useEffect(()=>{
+    if(!isClearConfirmOpen)return;
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key==='Escape')setIsClearConfirmOpen(false);
+    };
+    document.addEventListener('keydown',onKeyDown);
+    return()=>document.removeEventListener('keydown',onKeyDown);
+  },[isClearConfirmOpen]);
   useEffect(()=>{
     if(!isDiagramImportMenuOpen)return;
     const onPointerDown=(event:PointerEvent)=>{
@@ -693,10 +702,16 @@ function StudioApp(){
     }
   };
   const handleClearCanvas=()=>{
+    if(!hasGenerated)return;
     uploadRequestId.current+=1;
     replyRequestId.current+=1;
     replaceDiagramXml(MINIMAL_BPMN_XML);setGraph({nodes:[],edges:[]});setHasGenerated(false);setChatMessages([]);
     setChatInput('');setIsValidated(false);clearSqlSchema();setRollbackSnapshot(null);setIsReplyPending(false);setIsDocumentUploading(false);
+    closeSelection();
+    setIsClearConfirmOpen(false);
+  };
+  const requestClearCanvas=()=>{
+    if(hasGenerated)setIsClearConfirmOpen(true);
   };
   const copySql=async()=>{
     if(!sqlSchema)return;
@@ -903,7 +918,7 @@ function StudioApp(){
           onCancel={closeSelection}
         />,document.body)}
         {diagramImportError&&<div className="canvas-import-error" role="alert" data-testid="status-diagram-import-error">{diagramImportError}</div>}
-        <button type="button" className="canvas-clear" onClick={handleClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
+        <button type="button" className="canvas-clear" onClick={requestClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>
       <footer className="footer-note"><span data-testid="status-validation">{isValidated?<><Check size={11} style={{verticalAlign:'-2px',marginRight:4}}/>{copy.validated}</>:copy.waitingForValidator}</span><span>{copy.bpmnDrawing}</span></footer>
     </main>
@@ -941,6 +956,18 @@ function StudioApp(){
         <button type="button" className="access-modal-secondary" onClick={()=>setIsPremiumPromptOpen(false)}>{copy.closeAccessPrompt}</button>
       </section>
     </div>}
+    {isClearConfirmOpen&&createPortal(
+      <div className="modal-backdrop clear-confirm-backdrop" style={{zIndex:9999}} onClick={()=>setIsClearConfirmOpen(false)} role="presentation" data-testid="modal-clear-confirmation-backdrop">
+        <section className="clear-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="clear-confirm-heading" onClick={event=>event.stopPropagation()} data-testid="modal-clear-confirmation">
+          <h2 id="clear-confirm-heading">{copy.clearCanvasConfirmMessage}</h2>
+          <div className="clear-confirm-actions">
+            <button type="button" className="clear-confirm-cancel" onClick={()=>setIsClearConfirmOpen(false)} data-testid="button-cancel-clear-canvas">{copy.clearCanvasConfirmCancel}</button>
+            <button type="button" className="clear-confirm-delete" onClick={handleClearCanvas} data-testid="button-confirm-clear-canvas">{copy.clearCanvasConfirmDelete}</button>
+          </div>
+        </section>
+      </div>,
+      document.body,
+    )}
     {isLemonCheckoutOpen&&createPortal(
       <button
         type="button"

@@ -88,6 +88,9 @@ export interface StudioCopy {
   premiumRequiredTitle: string;
   premiumRequiredMessage: string;
   closeAccessPrompt: string;
+  clearCanvasConfirmMessage: string;
+  clearCanvasConfirmCancel: string;
+  clearCanvasConfirmDelete: string;
   clearCanvas: string;
   validated: string;
   waitingForValidator: string;
@@ -218,6 +221,9 @@ const english: StudioCopy = {
   premiumRequiredTitle: 'Free generations used',
   premiumRequiredMessage: 'You have used all 3 free AI actions. Choose Premium to continue generating.',
   closeAccessPrompt: 'Close',
+  clearCanvasConfirmMessage: 'The diagram will be deleted permanently.',
+  clearCanvasConfirmCancel: 'Cancel',
+  clearCanvasConfirmDelete: 'Delete',
   clearCanvas: 'Clear canvas',
   validated: 'LOGIC VALIDATED',
   waitingForValidator: 'WAITING FOR VALIDATOR REVIEW',
@@ -350,6 +356,9 @@ const russian: StudioCopy = {
   premiumRequiredTitle: 'Бесплатные генерации закончились',
   premiumRequiredMessage: 'Вы использовали все 3 бесплатных ИИ-действия. Выберите Premium, чтобы продолжить генерацию.',
   closeAccessPrompt: 'Закрыть',
+  clearCanvasConfirmMessage: 'Диаграмма будет удалена без возврата',
+  clearCanvasConfirmCancel: 'Отмена',
+  clearCanvasConfirmDelete: 'Удалить',
   clearCanvas: 'Очистить холст',
   validated: 'ЛОГИКА ПОДТВЕРЖДЕНА',
   waitingForValidator: 'ОЖИДАЕТ ПРОВЕРКИ ВАЛИДАТОРОМ',

@@ -13,6 +13,9 @@ test("English is the default locale and both interface dictionaries are availabl
     "Войдите через Google, чтобы сгенерировать ТЗ или схему БД (доступно 3 бесплатные генерации)",
   );
   assert.match(getUiText("ru").premiumRequiredMessage, /все 3 бесплатных ИИ-действия/);
+  assert.equal(getUiText("ru").clearCanvasConfirmMessage, "Диаграмма будет удалена без возврата");
+  assert.equal(getUiText("ru").clearCanvasConfirmCancel, "Отмена");
+  assert.equal(getUiText("ru").clearCanvasConfirmDelete, "Удалить");
 });
 
 test("validator conversation language follows the process description, not the interface locale", () => {

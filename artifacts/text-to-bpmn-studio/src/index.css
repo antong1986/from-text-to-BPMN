@@ -289,6 +289,15 @@ button:disabled { cursor: not-allowed; }
 .access-modal-options { display:flex; flex-direction:column; gap:7px; }
 .access-modal-options .payment-option { min-height:42px; font-size:12px; }
 .access-modal-secondary { display:block; margin:12px auto 0; border:0; border-radius:7px; padding:7px 12px; background:transparent; color:#63716c; font-size:11px; cursor:pointer; }
+.clear-confirm-modal { width:min(420px,100%); padding:24px; border:1px solid #ead7d3; border-radius:15px; background:#fff; box-shadow:0 24px 70px #14292755; }
+.clear-confirm-modal h2 { margin:0 0 21px; color:#293a36; font:700 16px/1.5 var(--app-font-display); }
+.clear-confirm-actions { display:flex; justify-content:flex-end; gap:8px; }
+.clear-confirm-actions button { min-width:88px; min-height:36px; border-radius:8px; padding:8px 14px; font-size:12px; font-weight:650; cursor:pointer; }
+.clear-confirm-cancel { border:1px solid #d9e0dd; background:#fff; color:#5f6c68; }
+.clear-confirm-cancel:hover { background:#f2f5f3; }
+.clear-confirm-delete { border:1px solid #bd3c34; background:#bd3c34; color:#fff; }
+.clear-confirm-delete:hover { border-color:#a9322b; background:#a9322b; }
+.clear-confirm-actions button:focus-visible { outline:2px solid #438b7e; outline-offset:2px; }
 .modal-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:17px 19px; border-bottom:1px solid #e2e8e4; }
 .modal-head h2 { margin:0; font:700 15px var(--app-font-display); }
 .modal-head p { margin:4px 0 0; color:#84918d; font-size:10px; }
