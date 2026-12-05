@@ -60,6 +60,12 @@ function getErrorText(error: unknown): string | null {
   return null;
 }
 
+function getErrorStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object' || !('status' in error)) return null;
+  const status = (error as {status?:unknown}).status;
+  return typeof status === 'number' ? status : null;
+}
+
 function buildSingleProcessDiagramXml(graph: BpmnGraph, language: Language): string {
   const xml = generateBpmnXmlFromJson(graph, undefined, language);
   const document = new DOMParser().parseFromString(xml, 'application/xml');
@@ -173,6 +179,8 @@ function StudioApp(){
   const [isDiagramImportMenuOpen,setIsDiagramImportMenuOpen]=useState(false);
   const [diagramImportError,setDiagramImportError]=useState('');
   const [authStatus,setAuthStatus]=useState<AuthStatus|null>(null);
+  const [isAuthPromptOpen,setIsAuthPromptOpen]=useState(false);
+  const [isPremiumPromptOpen,setIsPremiumPromptOpen]=useState(false);
   const [isPaymentMenuOpen,setIsPaymentMenuOpen]=useState(false);
   const [isPaymentPending,setIsPaymentPending]=useState(false);
   const [isLemonCheckoutOpen,setIsLemonCheckoutOpen]=useState(false);
@@ -226,6 +234,46 @@ function StudioApp(){
     const liveXml=await flushDiagramXml.current?.();
     return liveXml??currentXmlRef.current;
   },[]);
+  const refreshAuth=useCallback(async():Promise<AuthStatus>=>{
+    try{
+      const response=await fetch(getApiUrl('/api/auth/me'),{credentials:'include',cache:'no-store'});
+      const responseStatus=await response.json() as AuthStatus;
+      const status=response.ok?responseStatus:{authenticated:false};
+      setAuthStatus(status);
+      return status;
+    }catch{
+      const status={authenticated:false};
+      setAuthStatus(status);
+      return status;
+    }
+  },[]);
+  const ensureGenerationAccess=useCallback(async()=>{
+    const status=await refreshAuth();
+    if(status.authenticated!==true||!status.user){
+      setIsAuthPromptOpen(true);
+      return false;
+    }
+    const user=status.user;
+    if(!user.isWhitelisted&&!user.hasActivePremium&&(user.freeGenerationsLeft??0)<=0){
+      setIsPremiumPromptOpen(true);
+      return false;
+    }
+    return true;
+  },[refreshAuth]);
+  const handleGenerationAccessError=useCallback(async(error:unknown)=>{
+    const statusCode=getErrorStatus(error);
+    const status=await refreshAuth();
+    if(statusCode===401||status.authenticated!==true||!status.user){
+      setIsAuthPromptOpen(true);
+      return true;
+    }
+    const user=status.user;
+    if(statusCode===402||(!user.isWhitelisted&&!user.hasActivePremium&&(user.freeGenerationsLeft??0)<=0)){
+      setIsPremiumPromptOpen(true);
+      return true;
+    }
+    return false;
+  },[refreshAuth]);
   const clearSqlSchema=()=>{
     sqlSchemaRequestId.current+=1;
     sqlSourceXmlRef.current=null;
@@ -236,17 +284,21 @@ function StudioApp(){
   const requestSqlSchema=useCallback(async(xml:string,targetLanguage:Language)=>{
     const requestId=++sqlSchemaRequestId.current;
     setSqlSchemaError('');
+    if(!(await ensureGenerationAccess()))return;
     try{
       const result=await sqlSchemaMutation.mutateAsync({data:{xml,language:targetLanguage}});
       if(requestId!==sqlSchemaRequestId.current)return;
       setSqlSchema(result.sql);
+      await refreshAuth();
     }catch(error){
       if(requestId!==sqlSchemaRequestId.current)return;
+      if(await handleGenerationAccessError(error))return;
       setSqlSchema(null);
       setSqlSchemaError(getErrorText(error)??getUiText(targetLanguage).sqlGenerationError);
     }
-  },[sqlSchemaMutation.mutateAsync]);
+  },[ensureGenerationAccess,handleGenerationAccessError,refreshAuth,sqlSchemaMutation.mutateAsync]);
   const handleGenerateSqlSchema=async()=>{
+    if(sqlSchemaMutation.isPending||!(await ensureGenerationAccess()))return;
     sqlSourceXmlRef.current=null;
     setSqlSchema(null);
     setSqlSchemaError('');
@@ -255,6 +307,7 @@ function StudioApp(){
       sqlSourceXmlRef.current=xml;
       await requestSqlSchema(xml,language);
     }catch(error){
+      if(await handleGenerationAccessError(error))return;
       setSqlSchemaError(getErrorText(error)??copy.sqlGenerationError);
     }
   };
@@ -262,15 +315,6 @@ function StudioApp(){
     selectionEditor.current=editor;
   },[]);
 
-  const refreshAuth=useCallback(async()=>{
-    try{
-      const response=await fetch(getApiUrl('/api/auth/me'),{credentials:'include',cache:'no-store'});
-      const status=await response.json() as AuthStatus;
-      setAuthStatus(response.ok?status:{authenticated:false});
-    }catch{
-      setAuthStatus({authenticated:false});
-    }
-  },[]);
   const handleLogout=async()=>{
     try{await fetch(getApiUrl('/api/auth/logout'),{method:'POST',credentials:'include'});}
     finally{await refreshAuth();}
@@ -294,6 +338,7 @@ function StudioApp(){
       }
       if(!isAllowedPaymentUrl(checkoutUrl,provider))throw new Error(copy.paymentError);
       if(provider==='anypay'){
+        setIsPremiumPromptOpen(false);
         setIsPaymentMenuOpen(false);
         window.location.assign(checkoutUrl);
         return;
@@ -311,6 +356,7 @@ function StudioApp(){
               },
             });
             lemonSqueezy.Url.Open(checkoutUrl);
+            setIsPremiumPromptOpen(false);
             setIsLemonCheckoutOpen(true);
             setIsPaymentMenuOpen(false);
             return;
@@ -319,6 +365,7 @@ function StudioApp(){
             return;
           }
         }
+        setIsPremiumPromptOpen(false);
         window.location.href=checkoutUrl;
         return;
       }
@@ -429,6 +476,7 @@ function StudioApp(){
 
   const handleGenerate=async()=>{
     const description=userInput.trim();if(!description||busy||isDocumentUploading)return;
+    if(!(await ensureGenerationAccess()))return;
     uploadRequestId.current+=1;
     replyRequestId.current+=1;
     setIsReplyPending(false);
@@ -449,6 +497,7 @@ function StudioApp(){
       applyGeneratedResult({graph:generatedGraph},description,generatedXml);
       await refreshAuth();
     }catch(error){
+      if(await handleGenerationAccessError(error))return;
       setAiError(getErrorText(error)??copy.generationError);
     }finally{
       setIsGenerating(false);
@@ -456,6 +505,7 @@ function StudioApp(){
   };
 
   const handleDocumentSelected=async(file:File)=>{
+    if(!(await ensureGenerationAccess()))return;
     const requestId=++uploadRequestId.current;
     replyRequestId.current+=1;
     setIsReplyPending(false);
@@ -468,6 +518,7 @@ function StudioApp(){
       await refreshAuth();
     }catch(error){
       if(requestId!==uploadRequestId.current)return;
+      if(await handleGenerationAccessError(error))return;
       setAiError(getErrorText(error)??copy.documentErrorFallback);
     }finally{
       if(requestId===uploadRequestId.current)setIsDocumentUploading(false);
@@ -509,6 +560,7 @@ function StudioApp(){
   };
   const handleReply=async()=>{
     const answer=chatInput.trim();if(!answer||!hasAiMessage||isReplyPending)return;
+    if(!(await ensureGenerationAccess()))return;
     const sourceLanguage=detectSourceLanguage(userInput.trim());
     setChatMessages(v=>[...v,{sender:'user',text:answer}]);setChatInput('');
     setIsReplyPending(true);
@@ -548,6 +600,7 @@ function StudioApp(){
       await refreshAuth();
     }catch(error){
       if(requestId!==replyRequestId.current)return;
+      if(await handleGenerationAccessError(error))return;
       setChatMessages(v=>[...v,{sender:'ai',text:refinementErrorMessage(error,sourceLanguage),canRollback:true}]);
     }finally{
       if(requestId===replyRequestId.current)setIsReplyPending(false);
@@ -597,6 +650,7 @@ function StudioApp(){
   },[hasGenerated]);
   const handleSelectionApply=async(prompt:string)=>{
     if(!selectedElementIds.length||isSelectionPending)return;
+    if(!(await ensureGenerationAccess()))return;
     const requestId=++selectionRequestId.current;
     replyRequestId.current+=1;
     setIsSelectionPending(true);setSelectionError('');
@@ -632,6 +686,7 @@ function StudioApp(){
       await refreshAuth();
     }catch(error){
       if(requestId!==selectionRequestId.current)return;
+      if(await handleGenerationAccessError(error))return;
       const message=getErrorText(error);
       setSelectionError(message?localizeKnownError(message,sourceLanguage):getUiText(sourceLanguage).selectionEditFallback);
       setIsSelectionPending(false);
@@ -674,7 +729,7 @@ function StudioApp(){
           <button type="button" className="text-action" onClick={handleClearText} disabled={!hasTextToClear} title={hasTextToClear?copy.clearTextTitle:copy.nothingToClearTitle} data-testid="button-clear-text">{copy.clearText}</button>
         </div>
         <div className="description-import-row">
-          <button type="button" className="import-btn" onClick={()=>documentInput.current?.click()} disabled={busy||isDocumentUploading||authStatus?.authenticated===false} data-testid="button-import-document">
+          <button type="button" className="import-btn" onClick={()=>documentInput.current?.click()} disabled={busy||isDocumentUploading} data-testid="button-import-document">
             {isDocumentUploading?<span className="spin import-spinner" aria-hidden="true"/>:<Paperclip size={13}/>}
             {isDocumentUploading?copy.processingDocument:copy.importDocument}
           </button>
@@ -698,7 +753,7 @@ function StudioApp(){
           aria-describedby={needsGoogleLoginForGenerate?'generate-login-tooltip':undefined}
           data-testid="generate-button-tooltip"
         >
-          <button type="button" className="primary-btn" style={{width:'100%'}} onClick={()=>void handleGenerate()} disabled={busy||isDocumentUploading||!userInput.trim()||authStatus?.authenticated===false} data-testid="button-generate-bpmn">
+          <button type="button" className="primary-btn" style={{width:'100%'}} onClick={()=>void handleGenerate()} disabled={busy||isDocumentUploading||!userInput.trim()} data-testid="button-generate-bpmn">
             {isDocumentUploading?copy.importingDocument:busy?copy.designingProcess:copy.generateDiagram}
           </button>
           {needsGoogleLoginForGenerate&&<span className="generate-tooltip" id="generate-login-tooltip" role="tooltip">{copy.loginWithGoogle}</span>}
@@ -722,7 +777,7 @@ function StudioApp(){
         </div>
         <div className="chat-compose">
           <input className="chat-input" value={chatInput} onChange={e=>setChatInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')handleReply();}} disabled={!hasAiMessage||isReplyPending||isDocumentUploading} placeholder={copy.replyPlaceholder} aria-label={copy.replyAria} data-testid="input-validator-reply"/>
-          <button type="button" className="send-btn" onClick={handleReply} disabled={!hasAiMessage||!chatInput.trim()||isReplyPending||isDocumentUploading||authStatus?.authenticated===false} data-testid="button-validator-reply"><Send size={13}/></button>
+          <button type="button" className="send-btn" onClick={handleReply} disabled={!hasAiMessage||!chatInput.trim()||isReplyPending||isDocumentUploading} data-testid="button-validator-reply"><Send size={13}/></button>
         </div>
       </section>
       <div className="eyebrow" style={{display:'flex',justifyContent:'space-between'}}><span>{copy.footerWorkflow}</span><span>v1.0</span></div>
@@ -772,8 +827,8 @@ function StudioApp(){
               aria-label={copy.importDiagram}
             />
           </div>
-          <button type="button" className="secondary-btn" disabled={!hasGenerated||sqlSchemaMutation.isPending} onClick={()=>void handleGenerateSqlSchema()} data-testid="button-generate-sql">{sqlSchemaMutation.isPending?<><span className="spin"/>{copy.sqlGenerating}</>:copy.databaseButton}</button>
-          <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} language={language}/>
+          <button type="button" className="secondary-btn" disabled={!hasGenerated} onClick={()=>void handleGenerateSqlSchema()} data-testid="button-generate-sql">{sqlSchemaMutation.isPending?<><span className="spin"/>{copy.sqlGenerating}</>:copy.databaseButton}</button>
+          <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} language={language} onAccessRequest={ensureGenerationAccess} onAccessError={handleGenerationAccessError} onGenerated={async()=>{await refreshAuth();}}/>
           {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control" ref={paymentMenuRef}>
             <button
               type="button"
@@ -860,6 +915,31 @@ function StudioApp(){
         </div></div>
         {sqlSchemaError?<div className="error-box" role="alert">{sqlSchemaError}</div>:<pre className="sql-code" data-testid="result-sql-schema"><code>{sqlSchema}</code></pre>}
       </div>
+    </div>}
+    {isAuthPromptOpen&&<div className="modal-backdrop" onClick={()=>setIsAuthPromptOpen(false)} role="presentation">
+      <section className="access-modal" role="dialog" aria-modal="true" aria-labelledby="auth-required-heading" onClick={event=>event.stopPropagation()} data-testid="modal-auth-required">
+        <button type="button" className="access-modal-close" onClick={()=>setIsAuthPromptOpen(false)} aria-label={copy.closeAccessPrompt}><X size={16}/></button>
+        <h2 id="auth-required-heading">{copy.authRequiredTitle}</h2>
+        <p>{copy.authRequiredMessage}</p>
+        <a className="access-modal-primary" href={getGoogleLoginHref()} onClick={()=>saveDescriptionDraft(userInput)} data-testid="button-login-for-generation">{copy.loginWithGoogle}</a>
+      </section>
+    </div>}
+    {isPremiumPromptOpen&&<div className="modal-backdrop" onClick={()=>setIsPremiumPromptOpen(false)} role="presentation">
+      <section className="access-modal" role="dialog" aria-modal="true" aria-labelledby="premium-required-heading" onClick={event=>event.stopPropagation()} data-testid="modal-premium-required">
+        <button type="button" className="access-modal-close" onClick={()=>setIsPremiumPromptOpen(false)} aria-label={copy.closeAccessPrompt}><X size={16}/></button>
+        <h2 id="premium-required-heading">{copy.premiumRequiredTitle}</h2>
+        <p>{copy.premiumRequiredMessage}</p>
+        <div className="access-modal-options">
+          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('anypay','sbp')} data-testid="button-premium-sbp">
+            <span className="payment-currency-mark" aria-hidden="true">₽</span><span>{copy.payInRublesSbp}</span>
+          </button>
+          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('lemonsqueezy')} data-testid="button-premium-usd">
+            <span className="payment-currency-mark" aria-hidden="true">$</span><span>{copy.payInUsd}</span>
+          </button>
+        </div>
+        {paymentFailed&&<div className="payment-error" role="alert" data-testid="status-premium-modal-payment-error">{paymentErrorMessage||copy.paymentError}</div>}
+        <button type="button" className="access-modal-secondary" onClick={()=>setIsPremiumPromptOpen(false)}>{copy.closeAccessPrompt}</button>
+      </section>
     </div>}
     {isLemonCheckoutOpen&&createPortal(
       <button

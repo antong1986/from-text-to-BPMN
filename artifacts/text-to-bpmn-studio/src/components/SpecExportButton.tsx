@@ -6,7 +6,7 @@ import { downloadFile } from '../utils/downloadFile';
 
 import { getUiText, type Language } from '../i18n';
 
-export default function SpecExportButton({xml,getCurrentXml,sourceDescription,disabled,hasDiagram,language}:{xml:string;getCurrentXml:()=>Promise<string>;sourceDescription:string;disabled:boolean;hasDiagram:boolean;language:Language}) {
+export default function SpecExportButton({xml,getCurrentXml,sourceDescription,disabled,hasDiagram,language,onAccessRequest,onAccessError,onGenerated}:{xml:string;getCurrentXml:()=>Promise<string>;sourceDescription:string;disabled:boolean;hasDiagram:boolean;language:Language;onAccessRequest:()=>Promise<boolean>;onAccessError:(error:unknown)=>Promise<boolean>;onGenerated:()=>Promise<void>}) {
   const copy=getUiText(language);
   const [open,setOpen]=useState(false),[error,setError]=useState(false);
   const ref=useRef<HTMLDivElement>(null);
@@ -21,10 +21,12 @@ export default function SpecExportButton({xml,getCurrentXml,sourceDescription,di
   },[open]);
   const download=async(format:'md'|'docx')=>{
     setOpen(false);setError(false);
+    if(disabled||specMutation.isPending||!(await onAccessRequest()))return;
     try{
       const currentXml=await getCurrentXml();
       const response=await specMutation.mutateAsync({data:{xml:currentXml,sourceDescription}});
       if(!response.spec)throw new Error('Server returned an empty specification.');
+      await onGenerated();
       if(format==='md')downloadFile(response.spec,'text/markdown;charset=UTF-8','tech-spec.md');
       else {
         const docx = buildDocxFromMarkdown(response.spec);
@@ -32,11 +34,17 @@ export default function SpecExportButton({xml,getCurrentXml,sourceDescription,di
         new Uint8Array(docxBuffer).set(docx);
         downloadFile(docxBuffer,'application/vnd.openxmlformats-officedocument.wordprocessingml.document','tech-spec.docx');
       }
-    }catch{setError(true);}
+    }catch(error){
+      if(!(await onAccessError(error)))setError(true);
+    }
+  };
+  const toggleMenu=async()=>{
+    if(disabled||specMutation.isPending||!(await onAccessRequest()))return;
+    setOpen(value=>!value);
   };
   return <div ref={ref} style={{position:'relative'}}>
     <span style={{display:'inline-flex'}} title={disabled&&hasDiagram?copy.specTooltip:undefined}>
-    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled||specMutation.isPending} onClick={()=>setOpen(v=>!v)} aria-expanded={open} data-testid="button-generate-spec">
+    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled} onClick={()=>void toggleMenu()} aria-expanded={open} data-testid="button-generate-spec">
       {specMutation.isPending?<><span className="spin"/>{copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
     </button>
     </span>

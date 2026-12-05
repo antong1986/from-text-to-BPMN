@@ -8,6 +8,11 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("ru").generateDiagram, "Сгенерировать диаграмму");
   assert.equal(getUiText("en").chatEmptyFirstLine, "Questions and suggestions about");
   assert.equal(getUiText("en").chatEmptySecondLine, "the generated diagram will appear here");
+  assert.equal(
+    getUiText("ru").authRequiredMessage,
+    "Войдите через Google, чтобы сгенерировать ТЗ или схему БД (доступно 3 бесплатные генерации)",
+  );
+  assert.match(getUiText("ru").premiumRequiredMessage, /все 3 бесплатных ИИ-действия/);
 });
 
 test("validator conversation language follows the process description, not the interface locale", () => {

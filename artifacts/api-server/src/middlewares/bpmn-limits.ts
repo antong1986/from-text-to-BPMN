@@ -97,8 +97,8 @@ export const checkBPMNLimits: RequestHandler = async (req, res, next) => {
 };
 
 /**
- * Charge a free generation only after the provider returned a valid result.
- * The conditional update makes the last free credit safe under concurrent calls.
+ * Atomically reserve one quota unit before provider work begins so concurrent
+ * requests cannot spend more AI tokens than the user's remaining allowance.
  */
 export async function consumeBPMNGeneration(req: Express.Request): Promise<boolean> {
   if (!req.user) return false;

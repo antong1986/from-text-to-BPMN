@@ -75,6 +75,11 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
     return;
   }
 
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
+
   const model = OPENROUTER_MODEL;
   const requestModel = (
     messages: Array<{ role: "system" | "user"; content: string }>,
@@ -260,11 +265,6 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
       });
       return;
     }
-  }
-
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
   }
 
   res.type("application/xml").send(result.xml);

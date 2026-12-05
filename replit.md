@@ -33,6 +33,7 @@ Turns written business-process descriptions into editable BPMN diagrams and tech
 
 - Frontend and API use same-origin `/api` routing so local and published use the same path and do not depend on a hardcoded backend URL.
 - Gemini requests and the API key stay server-side.
+- All AI actions, including diagram creation, specification generation, SQL schema generation, and selection edits, require a signed-in account and use the same three-credit free quota. Reserve quota before provider calls to prevent concurrent requests from exceeding the allowance.
 - Use a compact graph prompt with a concrete JSON example and JSON-object mode. Normalize markdown fences and missing names before validation; missing names must not prevent rendering. Keep invalid IDs/references explicit errors rather than inventing graph structure. Specification generation remains Markdown.
 
 ## Product

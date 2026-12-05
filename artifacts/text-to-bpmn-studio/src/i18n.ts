@@ -83,6 +83,11 @@ export interface StudioCopy {
   logout: string;
   authPrompt: string;
   authChecking: string;
+  authRequiredTitle: string;
+  authRequiredMessage: string;
+  premiumRequiredTitle: string;
+  premiumRequiredMessage: string;
+  closeAccessPrompt: string;
   clearCanvas: string;
   validated: string;
   waitingForValidator: string;
@@ -208,6 +213,11 @@ const english: StudioCopy = {
   logout: 'Sign out',
   authPrompt: 'Sign in to generate',
   authChecking: 'Checking sign-in…',
+  authRequiredTitle: 'Sign in to continue',
+  authRequiredMessage: 'Sign in with Google to generate a specification or database schema (3 free generations available).',
+  premiumRequiredTitle: 'Free generations used',
+  premiumRequiredMessage: 'You have used all 3 free AI actions. Choose Premium to continue generating.',
+  closeAccessPrompt: 'Close',
   clearCanvas: 'Clear canvas',
   validated: 'LOGIC VALIDATED',
   waitingForValidator: 'WAITING FOR VALIDATOR REVIEW',
@@ -335,6 +345,11 @@ const russian: StudioCopy = {
   logout: 'Выйти',
   authPrompt: 'Войдите для генерации',
   authChecking: 'Проверка входа…',
+  authRequiredTitle: 'Войдите, чтобы продолжить',
+  authRequiredMessage: 'Войдите через Google, чтобы сгенерировать ТЗ или схему БД (доступно 3 бесплатные генерации)',
+  premiumRequiredTitle: 'Бесплатные генерации закончились',
+  premiumRequiredMessage: 'Вы использовали все 3 бесплатных ИИ-действия. Выберите Premium, чтобы продолжить генерацию.',
+  closeAccessPrompt: 'Закрыть',
   clearCanvas: 'Очистить холст',
   validated: 'ЛОГИКА ПОДТВЕРЖДЕНА',
   waitingForValidator: 'ОЖИДАЕТ ПРОВЕРКИ ВАЛИДАТОРОМ',

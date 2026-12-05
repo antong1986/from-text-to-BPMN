@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import { extname } from "node:path";
 import multer from "multer";
 import { fetchWithRetry } from "../lib/fetch-with-retry";
@@ -170,6 +170,12 @@ async function callModel(
   return { content };
 }
 
+function ensureAiApiKey(res: ExpressResponse): boolean {
+  if (process.env.AI_API_KEY) return true;
+  res.status(503).json({ error: "AI_API_KEY is not configured in the app's Secrets." });
+  return false;
+}
+
 type GeneratedGraph = ReturnType<typeof GenerateBpmnResponse.parse>["graph"];
 
 async function generateGraphFromDescription(
@@ -288,16 +294,17 @@ router.post("/generate", checkBPMNLimits, async (req, res): Promise<void> => {
     return;
   }
 
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
   const result = await generateGraphFromDescription(input.data.description,req);
   if ("error" in result) {
     res.status(result.status).json({ error: result.error });
     return;
   }
 
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
   res.json(GenerateBpmnResponse.parse(result));
 });
 
@@ -324,6 +331,11 @@ router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Pr
     return;
   }
 
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
   const generated=await generateGraphFromDescription(description,req);
   if("error" in generated) {
     res.status(generated.status).json({error:generated.error});
@@ -336,10 +348,6 @@ router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Pr
     res.status(500).json({error:"Не удалось обработать документ."});
     return;
   }
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
   res.json(output.data);
 });
 
@@ -350,6 +358,11 @@ router.post("/refine", checkBPMNLimits, async (req, res): Promise<void> => {
     return;
   }
 
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
   const previousGraph = input.data.graph;
   const sourceLanguage = detectBpmnSourceLanguage(input.data.description);
   const result = await callModel(
@@ -436,10 +449,6 @@ router.post("/refine", checkBPMNLimits, async (req, res): Promise<void> => {
     return;
   }
 
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
   res.json({ ...output.data, message: validatorMessage, changed: true });
 });
 
@@ -488,6 +497,11 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     ...selectedElements.map((element) => element.name ?? ""),
   ].join("\n");
   const sourceLanguage = detectBpmnSourceLanguage(labels.trim() ? labels : input.data.prompt);
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
   const result = await callModel(
     [
       {
@@ -550,10 +564,6 @@ router.post("/edit-selection", checkBPMNLimits, async (req, res): Promise<void> 
     return;
   }
 
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
   res.json(EditBpmnSelectionResponse.parse({ operations: output.data.operations, message }));
 });
 
@@ -580,6 +590,11 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
     input.data.sourceDescription?.trim() || graphLanguageSource,
   );
 
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
   const result = await callModel(
     [
       {
@@ -613,14 +628,10 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
     return;
   }
 
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
   res.json(output.data);
 });
 
-router.post("/generate-sql-schema", async (req, res): Promise<void> => {
+router.post("/generate-sql-schema", checkBPMNLimits, async (req, res): Promise<void> => {
   const input = GenerateSqlSchemaBody.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: "A valid BPMN XML document is required." });
@@ -629,6 +640,10 @@ router.post("/generate-sql-schema", async (req, res): Promise<void> => {
 
   try {
     const { graph } = await parseXmlProcessGraph(input.data.xml);
+    if (!(await consumeBPMNGeneration(req))) {
+      sendPaymentRequired(res, req.bpmnLimitMode);
+      return;
+    }
     const output = GenerateSqlSchemaResponse.safeParse({
       sql: generateBpmnSqlSchema(graph, input.data.language ?? "en"),
     });
