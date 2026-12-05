@@ -27,6 +27,16 @@ test('long documents prioritize context around process markers', async () => {
   assert.doesNotMatch(result, /Раздел 0:/);
 });
 
+test('preserves full process content under the character limit regardless of word count', async () => {
+  const input = `${'Шаг процесса. '.repeat(1050)}Ключевое требование в конце документа.`;
+  assert.ok(input.length < 24_000);
+  assert.ok(input.trim().split(/\s+/).length > 2_000);
+
+  const result = await extractAndFilterText(Buffer.from(input), 'txt');
+  assert.equal(result, input);
+  assert.match(result, /Ключевое требование в конце документа\.$/);
+});
+
 test('rejects unsupported, unreadable, and malformed document input', async () => {
   await assert.rejects(extractAndFilterText(Buffer.from('text'), 'pdf'), /Only .docx and .txt/);
   await assert.rejects(extractAndFilterText(Buffer.from(' \n \n '), 'txt'), /does not contain readable text/);

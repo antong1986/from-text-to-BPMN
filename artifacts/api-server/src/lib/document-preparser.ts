@@ -1,7 +1,6 @@
 import mammoth from "mammoth";
 
 const MAX_FILTERED_CHARS = 24_000;
-const SMALL_DOCUMENT_WORD_LIMIT = 2_000;
 const SECTION_CONTEXT_BEFORE = 1;
 const SECTION_CONTEXT_AFTER = 16;
 
@@ -87,9 +86,6 @@ export async function extractAndFilterText(
   const cleaned = cleanText(extracted);
   if (!cleaned) throw new Error("The document does not contain readable text.");
 
-  const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
-  if (wordCount <= SMALL_DOCUMENT_WORD_LIMIT && cleaned.length <= MAX_FILTERED_CHARS) {
-    return cleaned;
-  }
+  if (cleaned.length <= MAX_FILTERED_CHARS) return cleaned;
   return filterLongDocument(cleaned);
 }
