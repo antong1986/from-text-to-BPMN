@@ -945,7 +945,6 @@ function StudioApp(){
         {diagramImportError&&<div className="canvas-import-error" role="alert" data-testid="status-diagram-import-error">{diagramImportError}</div>}
         <button type="button" className="canvas-clear" onClick={requestClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>
-      <footer className="footer-note"><span data-testid="text-app-version">v1.0</span><span>{copy.bpmnDrawing}</span></footer>
     </main>
     {(sqlSchema!==null||sqlSchemaError)&&<div className="modal-backdrop" onClick={clearSqlSchema} role="presentation">
       <div className="sql-modal" role="dialog" aria-modal="true" aria-labelledby="sql-heading" onClick={e=>e.stopPropagation()}>
