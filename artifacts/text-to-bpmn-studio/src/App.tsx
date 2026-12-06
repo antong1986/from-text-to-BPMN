@@ -734,9 +734,12 @@ function StudioApp(){
           <div className="brand-mark" aria-hidden="true">tb</div>
           <div className="brand-copy"><div className="brand-title">Text-to-BPMN</div><div className="brand-caption">{copy.brandCaption}</div></div>
         </div>
-        <div className="language-switch" role="group" aria-label={copy.languageSwitcher} data-testid="language-switch">
+        <div className="brand-controls">
+          <FaqDialog language={language}/>
+          <div className="language-switch" role="group" aria-label={copy.languageSwitcher} data-testid="language-switch">
           <button type="button" className={language==='en'?'active':''} aria-pressed={language==='en'} aria-label={copy.switchToEnglish} onClick={()=>setLanguage('en')} data-testid="button-language-en">Eng</button>
           <button type="button" className={language==='ru'?'active':''} aria-pressed={language==='ru'} aria-label={copy.switchToRussian} onClick={()=>setLanguage('ru')} data-testid="button-language-ru">Рус</button>
+          </div>
         </div>
       </header>
       <section>
@@ -893,7 +896,6 @@ function StudioApp(){
             </div>
             */}
           </div>}
-          <FaqDialog language={language}/>
           <div className={`auth-bar${signedInUser?' is-authenticated':''}`} data-testid="auth-status">
             {signedInUser?<>
               <div className="auth-summary">
