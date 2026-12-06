@@ -7,6 +7,7 @@ import SelectionPromptPopover from './components/SelectionPromptPopover';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
 import FaqDialog from './components/FaqDialog';
+import FeedbackDialog from './components/FeedbackDialog';
 import {
   appendBpmnXmlBelowXml,
   appendGraphBelowXml,
@@ -801,7 +802,10 @@ function StudioApp(){
       </section>
       <div className="control-rail-footer">
         <span className="eyebrow">{copy.footerWorkflow}</span>
-        <FaqDialog language={language}/>
+        <div className="studio-help-actions">
+          <FeedbackDialog key={signedInUser?.email ?? 'guest'} language={language} email={signedInUser?.email}/>
+          <FaqDialog language={language}/>
+        </div>
       </div>
     </aside>
     <div className={`resize-grip ${isResizing?'dragging':''}`} onMouseDown={()=>setIsResizing(true)} title={copy.resizeTitle} role="separator" aria-label={copy.resizeAria} data-testid="resize-sidebar"/>

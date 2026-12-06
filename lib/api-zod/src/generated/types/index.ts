@@ -64,6 +64,8 @@ export * from './bpmnXmlGenerateResponse';
 export * from './documentUploadInput';
 export * from './documentUploadResponse';
 export * from './errorResponse';
+export * from './feedbackInput';
+export * from './feedbackReceipt';
 export * from './getAdminInternalSnapshotParams';
 export * from './getAdminProductionSnapshotParams';
 export * from './getAdminUsersParams';

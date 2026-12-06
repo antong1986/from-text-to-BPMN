@@ -9,6 +9,31 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Send feedback to the studio team
+ */
+export const sendFeedbackBodyMessageMax = 2000;
+
+export const sendFeedbackBodyContactMax = 250;
+
+export const sendFeedbackBodyEmailMax = 254;
+
+export const sendFeedbackBodyPageUrlMax = 500;
+
+
+
+export const SendFeedbackBody = zod.object({
+  "message": zod.string().min(1).max(sendFeedbackBodyMessageMax),
+  "contact": zod.string().max(sendFeedbackBodyContactMax).optional(),
+  "email": zod.string().email().max(sendFeedbackBodyEmailMax).optional(),
+  "pageUrl": zod.string().max(sendFeedbackBodyPageUrlMax).optional()
+})
+
+export const SendFeedbackResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

@@ -5,6 +5,24 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface FeedbackInput {
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  message: string;
+  /** @maxLength 250 */
+  contact?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 500 */
+  pageUrl?: string;
+}
+
+export interface FeedbackReceipt {
+  success: boolean;
+}
+
 export interface HealthStatus {
   status: string;
 }

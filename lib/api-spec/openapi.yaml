@@ -15,6 +15,48 @@ tags:
   - name: admin
     description: Whitelisted administrator dashboard and user management
 paths:
+  /feedback:
+    post:
+      operationId: sendFeedback
+      tags: [feedback]
+      summary: Send feedback to the studio team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackInput"
+      responses:
+        "200":
+          description: Telegram confirmed delivery
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackReceipt"
+        "400":
+          description: Invalid feedback
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many submissions; Retry-After contains seconds to wait
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Telegram did not confirm delivery
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Telegram is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /healthz:
     get:
       operationId: healthCheck
@@ -551,6 +593,30 @@ components:
       scheme: bearer
       bearerFormat: opaque token
   schemas:
+    FeedbackInput:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        contact:
+          type: string
+          maxLength: 250
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        pageUrl:
+          type: string
+          maxLength: 500
+    FeedbackReceipt:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
     HealthStatus:
       type: object
       properties:
