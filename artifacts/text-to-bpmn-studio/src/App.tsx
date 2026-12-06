@@ -183,7 +183,9 @@ function StudioApp(){
   const [isAuthPromptOpen,setIsAuthPromptOpen]=useState(false);
   const [isPremiumPromptOpen,setIsPremiumPromptOpen]=useState(false);
   const [isClearConfirmOpen,setIsClearConfirmOpen]=useState(false);
+  /* // TODO: restore currency selector when SBP is added
   const [isPaymentMenuOpen,setIsPaymentMenuOpen]=useState(false);
+  */
   const [isPaymentPending,setIsPaymentPending]=useState(false);
   const [isLemonCheckoutOpen,setIsLemonCheckoutOpen]=useState(false);
   const [paymentFailed,setPaymentFailed]=useState(false);
@@ -203,7 +205,9 @@ function StudioApp(){
   const diagramImportMenuRef=useRef<HTMLDivElement>(null);
   const diagramImportFormat=useRef<'xml'|'svg'>('xml');
   const messageEnd=useRef<HTMLDivElement>(null);
+  /* // TODO: restore currency selector when SBP is added
   const paymentMenuRef=useRef<HTMLDivElement>(null);
+  */
   const refine=useRefineBpmn();
   const editSelection=useEditBpmnSelection();
   const [isSelectionMode,setIsSelectionMode]=useState(false);
@@ -339,36 +343,28 @@ function StudioApp(){
         throw new Error(detail||copy.paymentError);
       }
       if(!isAllowedPaymentUrl(checkoutUrl,provider))throw new Error(copy.paymentError);
+      /* // TODO: restore currency selector when SBP is added
       if(provider==='1plat'){
         setIsPremiumPromptOpen(false);
         setIsPaymentMenuOpen(false);
         window.location.assign(checkoutUrl);
         return;
       }
+      */
       if(provider==='lemonsqueezy'){
         const lemonSqueezy=(window as LemonSqueezyWindow).LemonSqueezy;
-        if(lemonSqueezy?.Url?.Open){
-          try{
-            lemonSqueezy.Setup?.({
-              eventHandler:(event)=>{
-                if(event==='close'){
-                  lemonSqueezy.Loader?.Hide?.();
-                  setIsLemonCheckoutOpen(false);
-                }
-              },
-            });
-            lemonSqueezy.Url.Open(checkoutUrl);
-            setIsPremiumPromptOpen(false);
-            setIsLemonCheckoutOpen(true);
-            setIsPaymentMenuOpen(false);
-            return;
-          }catch{
-            window.location.href=checkoutUrl;
-            return;
-          }
-        }
+        if(!lemonSqueezy?.Url?.Open)throw new Error(copy.paymentError);
+        lemonSqueezy.Setup?.({
+          eventHandler:(event)=>{
+            if(event==='close'){
+              lemonSqueezy.Loader?.Hide?.();
+              setIsLemonCheckoutOpen(false);
+            }
+          },
+        });
+        lemonSqueezy.Url.Open(checkoutUrl);
         setIsPremiumPromptOpen(false);
-        window.location.href=checkoutUrl;
+        setIsLemonCheckoutOpen(true);
         return;
       }
     }catch(error){
@@ -398,6 +394,7 @@ function StudioApp(){
     const timeout=window.setTimeout(()=>setDiagramImportError(''),3000);
     return()=>window.clearTimeout(timeout);
   },[diagramImportError]);
+  /* // TODO: restore currency selector when SBP is added
   useEffect(()=>{
     if(!isPaymentMenuOpen)return;
     const onPointerDown=(event:PointerEvent)=>{
@@ -416,6 +413,7 @@ function StudioApp(){
       document.removeEventListener('keydown',onKeyDown);
     };
   },[isPaymentMenuOpen]);
+  */
   useEffect(()=>{
     if(!isClearConfirmOpen)return;
     const onKeyDown=(event:KeyboardEvent)=>{
@@ -442,12 +440,14 @@ function StudioApp(){
       document.removeEventListener('keydown',onKeyDown);
     };
   },[isDiagramImportMenuOpen]);
+  /* // TODO: restore currency selector when SBP is added
   useEffect(()=>{
     if(authStatus?.authenticated!==true){
       setIsPaymentMenuOpen(false);
       setPaymentFailed(false);
     }
   },[authStatus?.authenticated]);
+  */
   useEffect(()=>{saveDescriptionDraft(userInput);},[userInput]);
   useEffect(()=>{
     document.documentElement.lang=language;
@@ -845,23 +845,39 @@ function StudioApp(){
           </div>
           <button type="button" className="secondary-btn" disabled={!hasGenerated} onClick={()=>void handleGenerateSqlSchema()} data-testid="button-generate-sql">{sqlSchemaMutation.isPending?<><span className="spin"/>{copy.sqlGenerating}</>:copy.databaseButton}</button>
           <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} language={language} onAccessRequest={ensureGenerationAccess} onAccessError={handleGenerationAccessError} onGenerated={async()=>{await refreshAuth();}}/>
-          {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control" ref={paymentMenuRef}>
+          {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control">
             <button
               type="button"
               className="payment-trigger"
-              aria-expanded={isPaymentMenuOpen}
-              aria-controls="premium-payment-menu"
               disabled={isPaymentPending}
               data-testid="button-premium-payment"
               onClick={()=>{
                 setPaymentFailed(false);
                 setPaymentErrorMessage('');
-                setIsPaymentMenuOpen(open=>!open);
+                void handlePaymentCheckout('lemonsqueezy');
               }}
             >
-              {isPaymentPending?<><span className="spin" aria-hidden="true"/>{copy.paymentCreating}</>:<><Crown size={13}/>{copy.buyPremium}<ChevronDown size={13}/></>}
+              {isPaymentPending?<><span className="spin" aria-hidden="true"/>{copy.paymentCreating}</>:<><Crown size={13}/>{copy.buyPremium}</>}
             </button>
-            {isPaymentMenuOpen&&<div className="payment-menu" id="premium-payment-menu" role="group" aria-label={copy.paymentCurrencyAria}>
+            {paymentFailed&&<div className="payment-error" role="alert" data-testid="status-payment-error">{paymentErrorMessage||copy.paymentError}</div>}
+            {/* // TODO: restore currency selector when SBP is added
+            <div className="payment-control" ref={paymentMenuRef}>
+              <button
+                type="button"
+                className="payment-trigger"
+                aria-expanded={isPaymentMenuOpen}
+                aria-controls="premium-payment-menu"
+                disabled={isPaymentPending}
+                data-testid="button-premium-payment"
+                onClick={()=>{
+                  setPaymentFailed(false);
+                  setPaymentErrorMessage('');
+                  setIsPaymentMenuOpen(open=>!open);
+                }}
+              >
+                {isPaymentPending?<><span className="spin" aria-hidden="true"/>{copy.paymentCreating}</>:<><Crown size={13}/>{copy.buyPremium}<ChevronDown size={13}/></>}
+              </button>
+              {isPaymentMenuOpen&&<div className="payment-menu" id="premium-payment-menu" role="group" aria-label={copy.paymentCurrencyAria}>
               <div className="payment-menu-title">{copy.paymentCurrencyPrompt}</div>
               <button type="button" className="payment-option" disabled={isPaymentPending} data-testid="button-pay-sbp" onClick={()=>void handlePaymentCheckout('1plat')}>
                 <span className="payment-currency-mark" aria-hidden="true">₽</span>
@@ -872,7 +888,9 @@ function StudioApp(){
                 <span>{copy.payInUsd}</span>
               </button>
               {paymentFailed&&<div className="payment-error" role="alert" data-testid="status-payment-error">{paymentErrorMessage||copy.paymentError}</div>}
-            </div>}
+              </div>}
+            </div>
+            */}
           </div>}
           <div className={`auth-bar${signedInUser?' is-authenticated':''}`} data-testid="auth-status">
             {signedInUser?<>
@@ -946,12 +964,14 @@ function StudioApp(){
         <h2 id="premium-required-heading">{copy.premiumRequiredTitle}</h2>
         <p>{copy.premiumRequiredMessage}</p>
         <div className="access-modal-options">
+          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('lemonsqueezy')} data-testid="button-premium-usd">
+            {isPaymentPending?<><span className="spin" aria-hidden="true"/><span>{copy.paymentCreating}</span></>:<><span className="payment-currency-mark" aria-hidden="true">$</span><span>{copy.payInUsd}</span></>}
+          </button>
+          {/* // TODO: restore currency selector when SBP is added
           <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('1plat')} data-testid="button-premium-sbp">
             <span className="payment-currency-mark" aria-hidden="true">₽</span><span>{copy.payInRublesSbp}</span>
           </button>
-          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('lemonsqueezy')} data-testid="button-premium-usd">
-            <span className="payment-currency-mark" aria-hidden="true">$</span><span>{copy.payInUsd}</span>
-          </button>
+          */}
         </div>
         {paymentFailed&&<div className="payment-error" role="alert" data-testid="status-premium-modal-payment-error">{paymentErrorMessage||copy.paymentError}</div>}
         <button type="button" className="access-modal-secondary" onClick={()=>setIsPremiumPromptOpen(false)}>{copy.closeAccessPrompt}</button>

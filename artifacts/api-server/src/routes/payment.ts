@@ -333,12 +333,14 @@ router.post("/payment/create", async (req, res): Promise<void> => {
     res.status(401).json({ error: "Требуется авторизация." });
     return;
   }
-  const requestedProvider: unknown = req.body?.provider ?? "1plat";
-  const provider = requestedProvider === "sbp" ? "1plat" : requestedProvider;
-  if (provider !== "1plat" && provider !== "lemonsqueezy") {
-    res.status(400).json({ error: "Неизвестный способ оплаты." });
+  const requestedProvider: unknown = req.body?.provider ?? "lemonsqueezy";
+  if (requestedProvider !== "lemonsqueezy") {
+    res.status(400).json({
+      error: "Сейчас доступна только оплата через Lemon Squeezy.",
+    });
     return;
   }
+  const provider = "lemonsqueezy";
 
   if (provider === "lemonsqueezy") {
     const lemonConfig = getLemonSqueezyConfig();
@@ -405,6 +407,7 @@ router.post("/payment/create", async (req, res): Promise<void> => {
     return;
   }
 
+  /* // TODO: restore currency selector when SBP is added
   const config = getOnePlatConfig();
   if (!config) {
     const environmentDiagnostics = {
@@ -501,8 +504,10 @@ router.post("/payment/create", async (req, res): Promise<void> => {
       error: "Не удалось создать счёт СБП. Попробуйте позже.",
     });
   }
+  */
 });
 
+// Keep the signed 1plat webhook active to settle invoices created before SBP checkout was paused.
 router.post("/payment/webhook", async (req, res): Promise<void> => {
   const config = getOnePlatConfig();
   if (!config) {
