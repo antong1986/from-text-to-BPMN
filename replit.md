@@ -13,6 +13,7 @@ Turns written business-process descriptions into editable BPMN diagrams and tech
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - Required secret: `AI_API_KEY` — Google Gemini key; store it in Replit Secrets, never in source or `.env`
 - Premium checkout currently offers only Lemon Squeezy in USD. The 1plat SBP checkout is commented out for now; retain its signed webhook so existing invoices can still settle, and restore the selector when SBP is added again.
+- Lemon Squeezy callbacks use `POST /api/payment/webhook-lemonsqueezy`: subscribe to `subscription_created`, `subscription_payment_success`, and `subscription_expired`. `subscription_cancelled` must not revoke paid access. Webhook signing supports `LEMONSQUEEZY_WEBHOOK_SECRET` with the existing `LEMON_SQUEEZY_WEBHOOK_SECRET` as a compatibility alias.
 - Gemini endpoint and model are configured on the API Server artifact; the web app calls it through same-origin `/api` routes.
 
 ## Stack
