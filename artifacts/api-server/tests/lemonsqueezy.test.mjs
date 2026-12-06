@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import {
   buildLemonSqueezyCheckoutPayload,
   isAllowedLemonSqueezyCheckoutUrl,
+  parseLemonSqueezySubscription,
   parseLemonSqueezyWebhook,
   verifyLemonSqueezySignature,
 } from "../src/lib/lemonsqueezy.ts";
@@ -26,6 +27,7 @@ const orderCreated = {
     type: "orders",
     id: "order-abc-12",
     attributes: {
+        status: "paid",
       first_order_item: { variant_id: Number(variantId) },
     },
   },
@@ -44,7 +46,7 @@ test("builds a JSON:API checkout with the configured variant and user metadata",
   assert.equal(payload.data.attributes.variant_id, 4200);
   assert.deepEqual(payload.data.attributes.product_options.enabled_variants, [4200]);
   assert.equal(payload.data.attributes.checkout_data.email, "buyer@example.com");
-  assert.deepEqual(payload.data.attributes.checkout_data.custom, { userId: "37" });
+  assert.deepEqual(payload.data.attributes.checkout_data.custom, { user_id: "37" });
   assert.equal(payload.data.relationships.store.data.id, "23");
   assert.equal(payload.data.relationships.variant.data.id, "4200");
 });
@@ -67,7 +69,9 @@ test("extracts the user and order from a matching order_created event", () => {
   const { body } = signedBody(orderCreated);
   assert.deepEqual(parseLemonSqueezyWebhook(body, variantId), {
     kind: "order_created",
+    eventName: "order_created",
     orderId: "order-abc-12",
+    status: "paid",
     userId: 37,
   });
 });
@@ -79,17 +83,35 @@ test("does not grant Premium for other events or different variants", () => {
   }).body;
   assert.deepEqual(parseLemonSqueezyWebhook(otherEvent, variantId), {
     kind: "ignored",
+    eventName: "order_refunded",
     reason: "Unsupported event: order_refunded",
+    status: "paid",
+    userId: 37,
   });
 
   const otherVariant = signedBody({
     ...orderCreated,
     data: {
       ...orderCreated.data,
-      attributes: { first_order_item: { variant_id: 99 } },
+      attributes: {
+        ...orderCreated.data.attributes,
+        first_order_item: { variant_id: 99 },
+      },
     },
   }).body;
   assert.equal(parseLemonSqueezyWebhook(otherVariant, variantId).kind, "ignored");
+
+  const unpaidOrder = signedBody({
+    ...orderCreated,
+    data: {
+      ...orderCreated.data,
+      attributes: {
+        ...orderCreated.data.attributes,
+        status: "pending",
+      },
+    },
+  }).body;
+  assert.equal(parseLemonSqueezyWebhook(unpaidOrder, variantId).kind, "invalid");
 });
 
 test("rejects malformed JSON and invalid custom user IDs", () => {
@@ -99,4 +121,111 @@ test("rejects malformed JSON and invalid custom user IDs", () => {
     meta: { ...orderCreated.meta, custom_data: { userId: "not-a-user" } },
   }).body;
   assert.equal(parseLemonSqueezyWebhook(invalidUser, variantId).kind, "invalid");
+});
+
+test("parses subscription_created with user_id, status, and renews_at", () => {
+  const payload = {
+    meta: {
+      event_name: "subscription_created",
+      custom_data: { user_id: 37 },
+    },
+    data: {
+      type: "subscriptions",
+      id: "501",
+      attributes: {
+        variant_id: Number(variantId),
+        status: "active",
+        renews_at: "2026-12-30T12:00:00.000000Z",
+        updated_at: "2026-11-30T12:00:00.000000Z",
+      },
+    },
+  };
+  const { body } = signedBody(payload);
+  assert.deepEqual(parseLemonSqueezyWebhook(body, variantId), {
+    kind: "subscription_created",
+    eventName: "subscription_created",
+    renewsAt: "2026-12-30T12:00:00.000Z",
+    status: "active",
+    subscriptionId: "501",
+    updatedAt: "2026-11-30T12:00:00.000Z",
+    userId: 37,
+    variantId,
+  });
+});
+
+test("parses a successful invoice by subscription id when custom user data is absent", () => {
+  const { body } = signedBody({
+    meta: { event_name: "subscription_payment_success" },
+    data: {
+      type: "subscription-invoices",
+      id: "9001",
+      attributes: {
+        subscription_id: 501,
+        status: "paid",
+      },
+    },
+  });
+  assert.deepEqual(parseLemonSqueezyWebhook(body, variantId), {
+    kind: "subscription_payment_success",
+    eventName: "subscription_payment_success",
+    invoiceId: "9001",
+    status: "paid",
+    subscriptionId: "501",
+    userId: null,
+  });
+});
+
+test("parses subscription_expired without treating cancellation as expiration", () => {
+  const expired = signedBody({
+    meta: { event_name: "subscription_expired" },
+    data: {
+      type: "subscriptions",
+      id: "501",
+      attributes: {
+        variant_id: Number(variantId),
+        status: "expired",
+        ends_at: "2026-12-30T12:00:00Z",
+        updated_at: "2026-12-30T12:00:01Z",
+      },
+    },
+  }).body;
+  assert.deepEqual(parseLemonSqueezyWebhook(expired, variantId), {
+    kind: "subscription_expired",
+    endsAt: "2026-12-30T12:00:00.000Z",
+    eventName: "subscription_expired",
+    status: "expired",
+    subscriptionId: "501",
+    updatedAt: "2026-12-30T12:00:01.000Z",
+    userId: null,
+    variantId,
+  });
+
+  const cancelled = signedBody({
+    meta: { event_name: "subscription_cancelled" },
+    data: { type: "subscriptions", id: "501", attributes: { status: "cancelled" } },
+  }).body;
+  assert.equal(parseLemonSqueezyWebhook(cancelled, variantId).kind, "ignored");
+});
+
+test("validates the authoritative subscription snapshot before extending Premium", () => {
+  const response = {
+    data: {
+      type: "subscriptions",
+      id: "501",
+      attributes: {
+        variant_id: Number(variantId),
+        status: "active",
+        renews_at: "2027-01-30T12:00:00Z",
+        updated_at: "2026-12-30T12:00:00Z",
+      },
+    },
+  };
+  assert.deepEqual(parseLemonSqueezySubscription(response, "501", variantId), {
+    renewsAt: "2027-01-30T12:00:00.000Z",
+    status: "active",
+    updatedAt: "2026-12-30T12:00:00.000Z",
+    variantId,
+  });
+  assert.equal(parseLemonSqueezySubscription(response, "other", variantId), null);
+  assert.equal(parseLemonSqueezySubscription(response, "501", "99"), null);
 });

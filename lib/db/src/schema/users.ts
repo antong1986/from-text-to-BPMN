@@ -17,6 +17,13 @@ export const usersTable = pgTable("users", {
   isPremium: boolean("is_premium").notNull().default(false),
   freeGenerationsLeft: integer("free_generations_left").notNull().default(3),
   premiumUntil: timestamp("premium_until", { withTimezone: true, mode: "date" }),
+  lemonSqueezySubscriptionId: varchar("lemon_squeezy_subscription_id", {
+    length: 64,
+  }).unique(),
+  lemonSqueezySubscriptionUpdatedAt: timestamp(
+    "lemon_squeezy_subscription_updated_at",
+    { withTimezone: true, mode: "date" },
+  ),
   premiumGenerationsUsed: integer("premium_generations_used").notNull().default(0),
   premiumWindowStartedAt: timestamp("premium_window_started_at", {
     withTimezone: true,

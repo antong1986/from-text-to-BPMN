@@ -3,9 +3,62 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 type JsonObject = Record<string, unknown>;
 
 export type LemonSqueezyWebhookResult =
-  | { kind: "ignored"; reason: string }
-  | { kind: "invalid"; reason: string }
-  | { kind: "order_created"; orderId: string; userId: number };
+  | {
+      kind: "ignored";
+      eventName: string;
+      reason: string;
+      status: string | null;
+      userId: number | null;
+    }
+  | {
+      kind: "invalid";
+      eventName: string | null;
+      reason: string;
+      status: string | null;
+      userId: number | null;
+    }
+  | {
+      kind: "order_created";
+      eventName: "order_created";
+      orderId: string;
+      status: string | null;
+      userId: number;
+    }
+  | {
+      kind: "subscription_created";
+      eventName: "subscription_created";
+      renewsAt: string;
+      status: string;
+      subscriptionId: string;
+      updatedAt: string | null;
+      userId: number | null;
+      variantId: string;
+    }
+  | {
+      kind: "subscription_payment_success";
+      eventName: "subscription_payment_success";
+      invoiceId: string;
+      status: "paid";
+      subscriptionId: string;
+      userId: number | null;
+    }
+  | {
+      kind: "subscription_expired";
+      endsAt: string | null;
+      eventName: "subscription_expired";
+      status: string;
+      subscriptionId: string;
+      updatedAt: string | null;
+      userId: number | null;
+      variantId: string;
+    };
+
+export type LemonSqueezySubscriptionSnapshot = {
+  renewsAt: string;
+  status: string;
+  updatedAt: string | null;
+  variantId: string;
+};
 
 function asObject(value: unknown): JsonObject | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -23,6 +76,30 @@ function positiveResourceId(value: unknown): string | null {
       Number.isSafeInteger(Number(id)) &&
       Number(id) > 0
     ? id
+    : null;
+}
+
+function parseUserId(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === "") return null;
+  const idString = typeof value === "number" && Number.isSafeInteger(value)
+    ? String(value)
+    : typeof value === "string"
+      ? value.trim()
+      : "";
+  if (!/^\d{1,10}$/.test(idString)) return undefined;
+  const id = Number(idString);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+function parseDate(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
+
+function statusString(value: unknown): string | null {
+  return typeof value === "string" && value.trim()
+    ? value.trim().toLowerCase()
     : null;
 }
 
@@ -52,7 +129,7 @@ export function buildLemonSqueezyCheckoutPayload(input: {
         checkout_data: {
           email: input.email,
           custom: {
-            userId: String(input.userId),
+            user_id: String(input.userId),
           },
         },
       },
@@ -79,6 +156,35 @@ export function isAllowedLemonSqueezyCheckoutUrl(value: unknown): value is strin
   }
 }
 
+export function parseLemonSqueezySubscription(
+  value: unknown,
+  expectedSubscriptionId: string,
+  expectedVariantId: string,
+): LemonSqueezySubscriptionSnapshot | null {
+  const data = asObject(asObject(value)?.data);
+  const attributes = asObject(data?.attributes);
+  const subscriptionId = positiveResourceId(data?.id);
+  const variantId = positiveResourceId(attributes?.variant_id);
+  const renewsAt = parseDate(attributes?.renews_at);
+  const status = statusString(attributes?.status);
+  if (
+    data?.type !== "subscriptions" ||
+    subscriptionId !== expectedSubscriptionId ||
+    variantId !== expectedVariantId ||
+    !renewsAt ||
+    !status ||
+    !["active", "on_trial", "past_due"].includes(status)
+  ) {
+    return null;
+  }
+  return {
+    renewsAt,
+    status,
+    updatedAt: parseDate(attributes?.updated_at),
+    variantId,
+  };
+}
+
 export function verifyLemonSqueezySignature(
   rawBody: Buffer,
   signature: string | undefined,
@@ -98,48 +204,186 @@ export function parseLemonSqueezyWebhook(
   try {
     parsed = JSON.parse(rawBody.toString("utf8"));
   } catch {
-    return { kind: "invalid", reason: "Webhook body is not valid JSON" };
+    return {
+      kind: "invalid",
+      eventName: null,
+      reason: "Webhook body is not valid JSON",
+      status: null,
+      userId: null,
+    };
   }
 
   const payload = asObject(parsed);
   const meta = asObject(payload?.meta);
   const eventName = meta?.event_name;
   if (typeof eventName !== "string") {
-    return { kind: "invalid", reason: "Webhook event name is missing" };
+    return {
+      kind: "invalid",
+      eventName: null,
+      reason: "Webhook event name is missing",
+      status: null,
+      userId: null,
+    };
   }
-  if (eventName !== "order_created") {
-    return { kind: "ignored", reason: `Unsupported event: ${eventName}` };
-  }
-
   const data = asObject(payload?.data);
   const attributes = asObject(data?.attributes);
-  const firstOrderItem = asObject(attributes?.first_order_item);
   const customData = asObject(meta?.custom_data);
+  const userIdValue = customData?.user_id ?? customData?.userId;
+  const userId = parseUserId(userIdValue);
+  const status = statusString(attributes?.status);
+  if (userId === undefined) {
+    return {
+      kind: "invalid",
+      eventName,
+      reason: "Webhook custom user ID is invalid",
+      status,
+      userId: null,
+    };
+  }
+
+  if (eventName === "subscription_created" || eventName === "subscription_expired") {
+    const subscriptionId = positiveResourceId(data?.id);
+    const variantId = positiveResourceId(attributes?.variant_id);
+    if (
+      data?.type !== "subscriptions" ||
+      !subscriptionId ||
+      !variantId
+    ) {
+      return {
+        kind: "invalid",
+        eventName,
+        reason: "Subscription data is invalid",
+        status,
+        userId: userId ?? null,
+      };
+    }
+    if (variantId !== expectedVariantId) {
+      return {
+        kind: "ignored",
+        eventName,
+        reason: "Subscription does not use the configured Premium variant",
+        status,
+        userId: userId ?? null,
+      };
+    }
+    const updatedAt = parseDate(attributes?.updated_at);
+    if (eventName === "subscription_created") {
+      const renewsAt = parseDate(attributes?.renews_at);
+      if (!renewsAt || !status || !["active", "on_trial"].includes(status)) {
+        return {
+          kind: "invalid",
+          eventName,
+          reason: "Created subscription is missing a valid status or renews_at",
+          status,
+          userId: userId ?? null,
+        };
+      }
+      return {
+        kind: "subscription_created",
+        eventName,
+        renewsAt,
+        status,
+        subscriptionId,
+        updatedAt,
+        userId: userId ?? null,
+        variantId,
+      };
+    }
+    if (status !== "expired") {
+      return {
+        kind: "invalid",
+        eventName,
+        reason: "Expired subscription event does not have expired status",
+        status,
+        userId: userId ?? null,
+      };
+    }
+    return {
+      kind: "subscription_expired",
+      endsAt: parseDate(attributes?.ends_at),
+      eventName,
+      status: status ?? "expired",
+      subscriptionId,
+      updatedAt,
+      userId: userId ?? null,
+      variantId,
+    };
+  }
+
+  if (eventName === "subscription_payment_success") {
+    const invoiceId = positiveResourceId(data?.id);
+    const subscriptionId = positiveResourceId(attributes?.subscription_id);
+    if (
+      data?.type !== "subscription-invoices" ||
+      !invoiceId ||
+      !subscriptionId ||
+      status !== "paid"
+    ) {
+      return {
+        kind: "invalid",
+        eventName,
+        reason: "Successful subscription invoice data is invalid",
+        status,
+        userId: userId ?? null,
+      };
+    }
+    return {
+      kind: "subscription_payment_success",
+      eventName,
+      invoiceId,
+      status,
+      subscriptionId,
+      userId: userId ?? null,
+    };
+  }
+
+  if (eventName !== "order_created") {
+    return {
+      kind: "ignored",
+      eventName,
+      reason: `Unsupported event: ${eventName}`,
+      status,
+      userId: userId ?? null,
+    };
+  }
+
+  const firstOrderItem = asObject(attributes?.first_order_item);
   const orderId = typeof data?.id === "string" || typeof data?.id === "number"
     ? String(data.id)
     : "";
-  const userIdValue = customData?.userId;
-  const userIdString = typeof userIdValue === "number" && Number.isSafeInteger(userIdValue)
-    ? String(userIdValue)
-    : typeof userIdValue === "string"
-      ? userIdValue
-      : "";
-  const userId = /^\d{1,10}$/.test(userIdString) ? Number(userIdString) : 0;
   const variantId = positiveResourceId(firstOrderItem?.variant_id);
-
   if (
     data?.type !== "orders" ||
     !/^[\w-]{1,100}$/.test(orderId) ||
-    !variantId
+    !variantId ||
+    status !== "paid"
   ) {
-    return { kind: "invalid", reason: "Order data is invalid" };
+    return {
+      kind: "invalid",
+      eventName,
+      reason: "Order data is invalid",
+      status,
+      userId: userId ?? null,
+    };
   }
   if (variantId !== expectedVariantId) {
-    return { kind: "ignored", reason: "Order does not contain the configured Premium variant" };
+    return {
+      kind: "ignored",
+      eventName,
+      reason: "Order does not contain the configured Premium variant",
+      status,
+      userId: userId ?? null,
+    };
   }
-  if (!Number.isSafeInteger(userId) || userId <= 0) {
-    return { kind: "invalid", reason: "Order custom user ID is invalid" };
+  if (userId === null) {
+    return {
+      kind: "invalid",
+      eventName,
+      reason: "Order custom user ID is missing",
+      status,
+      userId: null,
+    };
   }
 
-  return { kind: "order_created", orderId, userId };
+  return { kind: "order_created", eventName, orderId, status, userId };
 }

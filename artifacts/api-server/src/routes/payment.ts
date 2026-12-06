@@ -13,8 +13,11 @@ import {
 import {
   buildLemonSqueezyCheckoutPayload,
   isAllowedLemonSqueezyCheckoutUrl,
+  parseLemonSqueezySubscription,
   parseLemonSqueezyWebhook,
   verifyLemonSqueezySignature,
+  type LemonSqueezySubscriptionSnapshot,
+  type LemonSqueezyWebhookResult,
 } from "../lib/lemonsqueezy";
 import type { AppUser } from "../types/app-user";
 
@@ -38,6 +41,7 @@ type LemonSqueezyConfig = {
 };
 
 type LemonSqueezyWebhookConfig = {
+  apiKey: string;
   webhookSecret: string;
   variantId: string;
 };
@@ -82,10 +86,11 @@ function getLemonSqueezyConfig(): LemonSqueezyConfig | null {
 }
 
 function getLemonSqueezyWebhookConfig(): LemonSqueezyWebhookConfig | null {
+  const apiKey = process.env.LEMON_SQUEEZY_API_KEY?.trim();
   const webhookSecret = process.env.LEMON_SQUEEZY_WEBHOOK_SECRET;
   const variantId = getLemonResourceId(process.env.LEMON_SQUEEZY_VARIANT_ID);
-  if (!webhookSecret?.trim() || !variantId) return null;
-  return { webhookSecret, variantId };
+  if (!apiKey || !webhookSecret?.trim() || !variantId) return null;
+  return { apiKey, webhookSecret, variantId };
 }
 
 function getString(value: unknown, maxLength = 2048): string | null {
@@ -194,6 +199,22 @@ type FulfillmentResult =
   | "invalid-order";
 
 type LemonSqueezyFulfillmentResult = "paid" | "already-processed" | "user-not-found";
+type LemonSqueezySubscriptionUpdateResult = {
+  status: "updated" | "already-processed" | "stale" | "user-not-found" | "subscription-mismatch";
+  userId: number | null;
+};
+type LemonSqueezySubscriptionUserRow = {
+  id: number;
+  lemon_squeezy_subscription_id: string | null;
+  lemon_squeezy_subscription_updated_at: Date | string | null;
+};
+type DatabaseClient = {
+  query(
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
+  release(): void;
+};
 
 async function grantPremiumForOrder(
   orderId: string,
@@ -306,7 +327,15 @@ async function grantPremiumForLemonSqueezyOrder(
 
     const premiumResult = await client.query(
       `UPDATE users
-       SET is_premium = true, premium_until = CURRENT_TIMESTAMP + INTERVAL '30 days'
+       SET is_premium = CASE
+             WHEN lemon_squeezy_subscription_id IS NULL THEN true
+             ELSE is_premium
+           END,
+           premium_until = CASE
+             WHEN lemon_squeezy_subscription_id IS NULL
+               THEN CURRENT_TIMESTAMP + INTERVAL '30 days'
+             ELSE premium_until
+           END
        WHERE id = $1
        RETURNING id`,
       [userId],
@@ -324,8 +353,244 @@ async function grantPremiumForLemonSqueezyOrder(
   }
 }
 
+async function lockLemonSqueezySubscriptionUser(
+  client: DatabaseClient,
+  subscriptionId: string,
+  notifiedUserId: number | null,
+): Promise<LemonSqueezySubscriptionUserRow | null | "mismatch"> {
+  const result = await client.query(
+    `SELECT id, lemon_squeezy_subscription_id,
+            lemon_squeezy_subscription_updated_at
+     FROM users
+     WHERE lemon_squeezy_subscription_id = $1
+        OR ($2::integer IS NOT NULL AND id = $2)
+     FOR UPDATE`,
+    [subscriptionId, notifiedUserId],
+  );
+  if (result.rows.length > 1) return "mismatch";
+  const user = result.rows[0] as LemonSqueezySubscriptionUserRow | undefined;
+  if (!user || (notifiedUserId !== null && user.id !== notifiedUserId)) {
+    return user ? "mismatch" : null;
+  }
+  return user;
+}
+
+function isStaleSubscriptionEvent(
+  storedUpdatedAt: Date | string | null,
+  incomingUpdatedAt: string | null,
+): boolean {
+  if (!storedUpdatedAt || !incomingUpdatedAt) return false;
+  const storedTimestamp = storedUpdatedAt instanceof Date
+    ? storedUpdatedAt.getTime()
+    : Date.parse(storedUpdatedAt);
+  const incomingTimestamp = Date.parse(incomingUpdatedAt);
+  return Number.isFinite(storedTimestamp) &&
+    Number.isFinite(incomingTimestamp) &&
+    incomingTimestamp <= storedTimestamp;
+}
+
+async function applyLemonSqueezySubscriptionCreated(
+  webhook: Extract<LemonSqueezyWebhookResult, { kind: "subscription_created" }>,
+): Promise<LemonSqueezySubscriptionUpdateResult> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const user = await lockLemonSqueezySubscriptionUser(
+      client,
+      webhook.subscriptionId,
+      webhook.userId,
+    );
+    if (!user) {
+      await client.query("ROLLBACK");
+      return { status: "user-not-found", userId: null };
+    }
+    if (user === "mismatch") {
+      await client.query("ROLLBACK");
+      return { status: "subscription-mismatch", userId: webhook.userId };
+    }
+    if (
+      user.lemon_squeezy_subscription_id === webhook.subscriptionId &&
+      isStaleSubscriptionEvent(
+        user.lemon_squeezy_subscription_updated_at,
+        webhook.updatedAt,
+      )
+    ) {
+      await client.query("COMMIT");
+      return { status: "stale", userId: user.id };
+    }
+    await client.query(
+      `UPDATE users
+       SET is_premium = true,
+           premium_until = $2,
+           lemon_squeezy_subscription_id = $3,
+           lemon_squeezy_subscription_updated_at = COALESCE($4, CURRENT_TIMESTAMP)
+       WHERE id = $1`,
+      [user.id, webhook.renewsAt, webhook.subscriptionId, webhook.updatedAt],
+    );
+    await client.query("COMMIT");
+    return { status: "updated", userId: user.id };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function applyLemonSqueezySubscriptionPayment(
+  webhook: Extract<LemonSqueezyWebhookResult, { kind: "subscription_payment_success" }>,
+  subscription: LemonSqueezySubscriptionSnapshot,
+): Promise<LemonSqueezySubscriptionUpdateResult> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const eventKey = `subscription-invoice:${webhook.invoiceId}`;
+    const existingEvent = await client.query(
+      `SELECT user_id FROM lemon_squeezy_webhook_events
+       WHERE order_id = $1`,
+      [eventKey],
+    );
+    if (existingEvent.rows[0]) {
+      await client.query("COMMIT");
+      return {
+        status: "already-processed",
+        userId: Number(existingEvent.rows[0].user_id),
+      };
+    }
+    const user = await lockLemonSqueezySubscriptionUser(
+      client,
+      webhook.subscriptionId,
+      webhook.userId,
+    );
+    if (!user) {
+      await client.query("ROLLBACK");
+      return { status: "user-not-found", userId: null };
+    }
+    if (
+      user === "mismatch" ||
+      (user.lemon_squeezy_subscription_id !== null &&
+        user.lemon_squeezy_subscription_id !== webhook.subscriptionId)
+    ) {
+      await client.query("ROLLBACK");
+      return { status: "subscription-mismatch", userId: webhook.userId };
+    }
+    const eventResult = await client.query(
+      `INSERT INTO lemon_squeezy_webhook_events (order_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (order_id) DO NOTHING
+       RETURNING order_id`,
+      [eventKey, user.id],
+    );
+    if (!eventResult.rows[0]) {
+      await client.query("COMMIT");
+      return { status: "already-processed", userId: user.id };
+    }
+    await client.query(
+      `UPDATE users
+       SET is_premium = true,
+           premium_until = $2,
+           lemon_squeezy_subscription_id = $3,
+           lemon_squeezy_subscription_updated_at = COALESCE($4, CURRENT_TIMESTAMP)
+       WHERE id = $1`,
+      [
+        user.id,
+        subscription.renewsAt,
+        webhook.subscriptionId,
+        subscription.updatedAt,
+      ],
+    );
+    await client.query("COMMIT");
+    return { status: "updated", userId: user.id };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function applyLemonSqueezySubscriptionExpired(
+  webhook: Extract<LemonSqueezyWebhookResult, { kind: "subscription_expired" }>,
+): Promise<LemonSqueezySubscriptionUpdateResult> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const user = await lockLemonSqueezySubscriptionUser(
+      client,
+      webhook.subscriptionId,
+      webhook.userId,
+    );
+    if (!user) {
+      await client.query("ROLLBACK");
+      return { status: "user-not-found", userId: null };
+    }
+    if (
+      user === "mismatch" ||
+      user.lemon_squeezy_subscription_id !== webhook.subscriptionId
+    ) {
+      await client.query("ROLLBACK");
+      return { status: "subscription-mismatch", userId: webhook.userId };
+    }
+    if (
+      isStaleSubscriptionEvent(
+        user.lemon_squeezy_subscription_updated_at,
+        webhook.updatedAt,
+      )
+    ) {
+      await client.query("COMMIT");
+      return { status: "stale", userId: user.id };
+    }
+    await client.query(
+      `UPDATE users
+       SET is_premium = false,
+           premium_until = COALESCE($2, premium_until),
+           lemon_squeezy_subscription_updated_at = COALESCE($3, CURRENT_TIMESTAMP)
+       WHERE id = $1 AND lemon_squeezy_subscription_id = $4`,
+      [user.id, webhook.endsAt, webhook.updatedAt, webhook.subscriptionId],
+    );
+    await client.query("COMMIT");
+    return { status: "updated", userId: user.id };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function sendWebhookOk(res: import("express").Response): void {
   res.status(200).type("text/plain").send("OK");
+}
+
+async function getLemonSqueezySubscriptionSnapshot(
+  subscriptionId: string,
+  config: LemonSqueezyWebhookConfig,
+): Promise<LemonSqueezySubscriptionSnapshot> {
+  const response = await requestLemonSqueezyJson(
+    `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    config.apiKey,
+  );
+  const subscription = parseLemonSqueezySubscription(
+    response,
+    subscriptionId,
+    config.variantId,
+  );
+  if (!subscription) {
+    throw new Error("Lemon Squeezy returned an invalid or inactive subscription");
+  }
+  return subscription;
+}
+
+async function getProcessedLemonSqueezyInvoiceUserId(
+  invoiceId: string,
+): Promise<number | null> {
+  const result = await pool.query(
+    `SELECT user_id FROM lemon_squeezy_webhook_events
+     WHERE order_id = $1`,
+    [`subscription-invoice:${invoiceId}`],
+  );
+  const userId = Number(result.rows[0]?.user_id);
+  return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
 }
 
 router.post("/payment/create", async (req, res): Promise<void> => {
@@ -591,33 +856,106 @@ router.post("/payment/webhook-lemonsqueezy", async (req, res): Promise<void> => 
   }
 
   const webhook = parseLemonSqueezyWebhook(req.body, config.variantId);
+  const eventLog = {
+    event_name: webhook.eventName,
+    user_id: webhook.userId,
+    status: webhook.status,
+  };
+  req.log.info(eventLog, "Received Lemon Squeezy webhook event");
   if (webhook.kind === "invalid") {
-    req.log.warn({ reason: webhook.reason }, "Rejected malformed Lemon Squeezy webhook");
+    req.log.warn({ ...eventLog, reason: webhook.reason }, "Rejected malformed Lemon Squeezy webhook");
     res.status(400).type("text/plain").send("Invalid webhook payload");
     return;
   }
   if (webhook.kind === "ignored") {
-    req.log.info({ reason: webhook.reason }, "Acknowledged unrelated Lemon Squeezy event");
+    req.log.info({ ...eventLog, reason: webhook.reason }, "Acknowledged unrelated Lemon Squeezy event");
     sendWebhookOk(res);
     return;
   }
 
   try {
-    const result = await grantPremiumForLemonSqueezyOrder(webhook.orderId, webhook.userId);
-    if (result === "user-not-found") {
+    if (webhook.kind === "order_created") {
+      const result = await grantPremiumForLemonSqueezyOrder(webhook.orderId, webhook.userId);
+      req.log.info(
+        { ...eventLog, result },
+        "Processed Lemon Squeezy order webhook",
+      );
+      if (result === "user-not-found") {
+        req.log.warn(
+          { orderId: webhook.orderId, user_id: webhook.userId },
+          "Lemon Squeezy order references a missing user",
+        );
+        res.status(404).type("text/plain").send("User not found");
+        return;
+      }
+      sendWebhookOk(res);
+      return;
+    }
+
+    let result: LemonSqueezySubscriptionUpdateResult;
+    if (webhook.kind === "subscription_created") {
+      result = await applyLemonSqueezySubscriptionCreated(webhook);
+    } else if (webhook.kind === "subscription_payment_success") {
+      const processedUserId = await getProcessedLemonSqueezyInvoiceUserId(
+        webhook.invoiceId,
+      );
+      if (processedUserId !== null) {
+        req.log.info(
+          {
+            ...eventLog,
+            user_id: processedUserId,
+            result: "already-processed",
+            subscription_id: webhook.subscriptionId,
+          },
+          "Acknowledged duplicate Lemon Squeezy subscription invoice",
+        );
+        sendWebhookOk(res);
+        return;
+      }
+      const subscription = await getLemonSqueezySubscriptionSnapshot(
+        webhook.subscriptionId,
+        config,
+      );
+      result = await applyLemonSqueezySubscriptionPayment(webhook, subscription);
+    } else {
+      result = await applyLemonSqueezySubscriptionExpired(webhook);
+    }
+
+    req.log.info(
+      {
+        event_name: webhook.eventName,
+        user_id: result.userId ?? webhook.userId,
+        status: webhook.status,
+        result: result.status,
+        subscription_id: webhook.subscriptionId,
+      },
+      "Processed Lemon Squeezy subscription webhook",
+    );
+    if (result.status === "user-not-found") {
       req.log.warn(
-        { orderId: webhook.orderId, userId: webhook.userId },
-        "Lemon Squeezy order references a missing user",
+        { ...eventLog, subscription_id: webhook.subscriptionId },
+        "Lemon Squeezy subscription references a missing user",
       );
       res.status(404).type("text/plain").send("User not found");
       return;
+    }
+    if (result.status === "subscription-mismatch") {
+      req.log.warn(
+        {
+          ...eventLog,
+          subscription_id: webhook.subscriptionId,
+          result: result.status,
+        },
+        "Lemon Squeezy subscription webhook did not match the stored user subscription",
+      );
     }
     sendWebhookOk(res);
   } catch (error) {
     req.log.error(
       {
-        orderId: webhook.orderId,
-        userId: webhook.userId,
+        ...eventLog,
+        orderId: webhook.kind === "order_created" ? webhook.orderId : undefined,
+        subscriptionId: webhook.kind === "order_created" ? undefined : webhook.subscriptionId,
         error: error instanceof Error ? error.message : String(error),
       },
       "Lemon Squeezy webhook processing failed",
