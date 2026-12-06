@@ -6,6 +6,7 @@ import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from '.
 import SelectionPromptPopover from './components/SelectionPromptPopover';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
+import FaqDialog from './components/FaqDialog';
 import {
   appendBpmnXmlBelowXml,
   appendGraphBelowXml,
@@ -892,6 +893,7 @@ function StudioApp(){
             </div>
             */}
           </div>}
+          <FaqDialog language={language}/>
           <div className={`auth-bar${signedInUser?' is-authenticated':''}`} data-testid="auth-status">
             {signedInUser?<>
               <div className="auth-summary">
