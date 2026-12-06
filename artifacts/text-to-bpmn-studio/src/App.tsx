@@ -735,7 +735,6 @@ function StudioApp(){
           <div className="brand-copy"><div className="brand-title">Text-to-BPMN</div><div className="brand-caption">{copy.brandCaption}</div></div>
         </div>
         <div className="brand-controls">
-          <FaqDialog language={language}/>
           <div className="language-switch" role="group" aria-label={copy.languageSwitcher} data-testid="language-switch">
           <button type="button" className={language==='en'?'active':''} aria-pressed={language==='en'} aria-label={copy.switchToEnglish} onClick={()=>setLanguage('en')} data-testid="button-language-en">Eng</button>
           <button type="button" className={language==='ru'?'active':''} aria-pressed={language==='ru'} aria-label={copy.switchToRussian} onClick={()=>setLanguage('ru')} data-testid="button-language-ru">Рус</button>
@@ -800,7 +799,10 @@ function StudioApp(){
           <button type="button" className="send-btn" onClick={handleReply} disabled={!hasAiMessage||!chatInput.trim()||isReplyPending||isDocumentUploading} data-testid="button-validator-reply"><Send size={13}/></button>
         </div>
       </section>
-      <div className="eyebrow" style={{display:'flex',justifyContent:'space-between'}}><span>{copy.footerWorkflow}</span><span>v1.0</span></div>
+      <div className="control-rail-footer">
+        <span className="eyebrow">{copy.footerWorkflow}</span>
+        <FaqDialog language={language}/>
+      </div>
     </aside>
     <div className={`resize-grip ${isResizing?'dragging':''}`} onMouseDown={()=>setIsResizing(true)} title={copy.resizeTitle} role="separator" aria-label={copy.resizeAria} data-testid="resize-sidebar"/>
     <main className="work-area">
