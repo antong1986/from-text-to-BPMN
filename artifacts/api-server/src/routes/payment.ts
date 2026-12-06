@@ -2,15 +2,14 @@ import { randomBytes } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import {
-  createAnyPayPaymentSignature,
-  getAnyPayErrorMessage,
-  isAnyPayPaidStatus,
-  isAnyPayPaymentUrl,
-  isAnyPayPremiumAmount,
-  parseAnyPayNotification,
-  redactAnyPayResponseText,
-  verifyAnyPayNotificationSignature,
-} from "../lib/anypay";
+  buildOnePlatCheckoutPayload,
+  isAllowedOnePlatPaymentUrl,
+  isOnePlatPaidStatus,
+  ONEPLAT_PREMIUM_AMOUNT,
+  parseOnePlatCheckoutResponse,
+  parseOnePlatWebhook,
+  verifyOnePlatWebhookSignature,
+} from "../lib/oneplat";
 import {
   buildLemonSqueezyCheckoutPayload,
   isAllowedLemonSqueezyCheckoutUrl,
@@ -20,22 +19,16 @@ import {
 import type { AppUser } from "../types/app-user";
 
 const router: IRouter = Router();
-const ANYPAY_CREATE_PAYMENT_URL = "https://anypay.io/api/create-payment";
+const ONEPLAT_CREATE_PAYMENT_URL = "https://1plat.cash/api/merchant/order/create/by-api";
 const LEMON_SQUEEZY_API_BASE = "https://api.lemonsqueezy.com/v1";
 const LEMON_SQUEEZY_PREMIUM_PRICE_CENTS = 999;
-const PREMIUM_AMOUNT = "990.00";
+const PREMIUM_AMOUNT = String(ONEPLAT_PREMIUM_AMOUNT);
 const PREMIUM_CURRENCY = "RUB";
 const PAYMENT_REQUEST_TIMEOUT_MS = 15_000;
 const LEMON_STORE_CACHE_MS = 30 * 60 * 1000;
 
-type AnyPayCreatePaymentConfig = {
-  apiId: string;
-  projectId: string;
-  apiKey: string;
-};
-
-type AnyPayWebhookConfig = {
-  projectId: string;
+type OnePlatConfig = {
+  shopId: string;
   secretKey: string;
 };
 
@@ -53,25 +46,19 @@ type LemonSqueezyJsonApiResponse = {
   data?: unknown;
 };
 
-function getAnyPayCreatePaymentConfig(): AnyPayCreatePaymentConfig | null {
-  const apiId = process.env.ANYPAY_API_ID?.trim();
-  const projectId = process.env.ANYPAY_PROJECT_ID?.trim();
-  const apiKey = process.env.ANYPAY_API_KEY?.trim();
+function getOnePlatConfig(): OnePlatConfig | null {
+  const shopId = process.env.ONEPLAT_SHOP_ID?.trim();
+  const secretKey = process.env.ONEPLAT_SECRET_KEY?.trim();
   if (
-    !apiId ||
-    !projectId || !/^\d+$/.test(projectId) ||
-    !apiKey
+    !shopId ||
+    !/^\d{1,16}$/.test(shopId) ||
+    !Number.isSafeInteger(Number(shopId)) ||
+    Number(shopId) <= 0 ||
+    !secretKey
   ) {
     return null;
   }
-  return { apiId, projectId, apiKey };
-}
-
-function getAnyPayWebhookConfig(): AnyPayWebhookConfig | null {
-  const projectId = process.env.ANYPAY_PROJECT_ID?.trim();
-  const secretKey = process.env.ANYPAY_SECRET_KEY?.trim();
-  if (!projectId || !/^\d+$/.test(projectId) || !secretKey) return null;
-  return { projectId, secretKey };
+  return { shopId, secretKey };
 }
 
 function getLemonResourceId(value: unknown): string | null {
@@ -199,39 +186,65 @@ async function resolveLemonSqueezyStoreId(
   return storeId;
 }
 
-type FulfillmentResult = "paid" | "already-paid" | "not-found" | "not-pending";
+type FulfillmentResult =
+  | "paid"
+  | "already-paid"
+  | "not-found"
+  | "not-oneplat"
+  | "invalid-order";
 
 type LemonSqueezyFulfillmentResult = "paid" | "already-processed" | "user-not-found";
 
 async function grantPremiumForOrder(
   orderId: string,
+  notifiedUserId: number,
+  amount: number,
+  paymentId: string | null,
 ): Promise<FulfillmentResult> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const orderResult = await client.query(
-      `SELECT user_id, amount, currency, status
+      `SELECT user_id, amount, currency, provider, provider_reference, status
        FROM payment_orders WHERE order_id = $1 FOR UPDATE`,
       [orderId],
     );
     const order = orderResult.rows[0] as
-      | { user_id: number; amount: string | number; currency: string; status: string }
+      | {
+          user_id: number;
+          amount: string | number;
+          currency: string;
+          provider: string;
+          provider_reference: string | null;
+          status: string;
+        }
       | undefined;
     if (!order) {
       await client.query("ROLLBACK");
       return "not-found";
     }
+    if (order.provider !== "1plat") {
+      await client.query("ROLLBACK");
+      return "not-oneplat";
+    }
+    if (
+      order.user_id !== notifiedUserId ||
+      Number(order.amount) !== ONEPLAT_PREMIUM_AMOUNT ||
+      amount !== ONEPLAT_PREMIUM_AMOUNT ||
+      order.currency !== PREMIUM_CURRENCY ||
+      (order.provider_reference && paymentId &&
+        order.provider_reference !== paymentId)
+    ) {
+      await client.query("ROLLBACK");
+      return "invalid-order";
+    }
     if (order.status === "paid") {
       await client.query("COMMIT");
       return "already-paid";
     }
-    if (
-      order.status !== "pending" ||
-      !isAnyPayPremiumAmount(order.amount) ||
-      order.currency !== PREMIUM_CURRENCY
-    ) {
+    if (order.status !== "pending") {
       await client.query("ROLLBACK");
-      return "not-pending";
+      return "invalid-order";
     }
 
     const userResult = await client.query(
@@ -247,9 +260,11 @@ async function grantPremiumForOrder(
 
     await client.query(
       `UPDATE payment_orders
-       SET status = 'paid', paid_at = CURRENT_TIMESTAMP
+       SET status = 'paid',
+           provider_reference = COALESCE(provider_reference, $2),
+           paid_at = CURRENT_TIMESTAMP
        WHERE order_id = $1`,
-      [orderId],
+      [orderId, paymentId],
     );
     await client.query("COMMIT");
     return "paid";
@@ -318,9 +333,9 @@ router.post("/payment/create", async (req, res): Promise<void> => {
     res.status(401).json({ error: "Требуется авторизация." });
     return;
   }
-  const requestedProvider: unknown = req.body?.provider ?? "anypay";
-  const provider = requestedProvider === "rub" ? "anypay" : requestedProvider;
-  if (provider !== "anypay" && provider !== "lemonsqueezy") {
+  const requestedProvider: unknown = req.body?.provider ?? "1plat";
+  const provider = requestedProvider === "sbp" ? "1plat" : requestedProvider;
+  if (provider !== "1plat" && provider !== "lemonsqueezy") {
     res.status(400).json({ error: "Неизвестный способ оплаты." });
     return;
   }
@@ -390,32 +405,21 @@ router.post("/payment/create", async (req, res): Promise<void> => {
     return;
   }
 
-  const config = getAnyPayCreatePaymentConfig();
+  const config = getOnePlatConfig();
   if (!config) {
-    const apiId = process.env.ANYPAY_API_ID?.trim() ?? "";
-    const projectId = process.env.ANYPAY_PROJECT_ID?.trim() ?? "";
     const environmentDiagnostics = {
       provider,
-      anypayApiIdPresent: Boolean(apiId),
-      anypayProjectIdPresent: Boolean(projectId),
-      anypayProjectIdNumeric: /^\d+$/.test(projectId),
-      anypayApiKeyPresent: Boolean(process.env.ANYPAY_API_KEY?.trim()),
+      onePlatShopIdPresent: Boolean(process.env.ONEPLAT_SHOP_ID?.trim()),
+      onePlatShopIdNumeric: /^\d+$/.test(process.env.ONEPLAT_SHOP_ID?.trim() ?? ""),
+      onePlatSecretPresent: Boolean(process.env.ONEPLAT_SECRET_KEY?.trim()),
     };
-    console.error("[Payment configuration missing]", environmentDiagnostics);
     req.log.error(
       environmentDiagnostics,
-      "AnyPay payment configuration is missing or invalid",
+      "1plat payment configuration is missing or invalid",
     );
     res.status(503).json({
-      error: "AnyPay не настроен. Проверьте API ID, project ID и API key.",
-      details: "Set ANYPAY_API_ID, ANYPAY_PROJECT_ID, and ANYPAY_API_KEY in the server environment.",
+      error: "Оплата через СБП временно недоступна.",
     });
-    return;
-  }
-
-  const method: unknown = req.body?.method ?? "card";
-  if (method !== "card" && method !== "sbp") {
-    res.status(400).json({ error: "Выберите оплату картой или через СБП." });
     return;
   }
 
@@ -424,168 +428,126 @@ router.post("/payment/create", async (req, res): Promise<void> => {
     BigInt(`0x${randomBytes(8).toString("hex")}`) % 900_000_000_000_000n +
     100_000_000_000_000n
   ).toString();
-  const description = "Text-to-BPMN Premium на 30 дней";
-  const signature = createAnyPayPaymentSignature({
-    apiId: config.apiId,
-    projectId: config.projectId,
-    payId: orderId,
-    amount: PREMIUM_AMOUNT,
-    currency: PREMIUM_CURRENCY,
-    description,
-    method,
-  }, config.apiKey);
   let orderCreated = false;
   let definitiveProviderFailure = false;
   let providerStatus: number | null = null;
-  let providerErrorDetail: string | null = null;
-  let providerResponseBody = "";
-  let requestStarted = false;
   try {
     await pool.query(
-      `INSERT INTO payment_orders (order_id, user_id, amount, currency)
-       VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO payment_orders (order_id, user_id, amount, currency, provider)
+       VALUES ($1, $2, $3, $4, '1plat')`,
       [orderId, user.id, PREMIUM_AMOUNT, PREMIUM_CURRENCY],
     );
     orderCreated = true;
 
-    const body = new FormData();
-    const fields: Record<string, string> = {
-      project_id: config.projectId,
-      pay_id: orderId,
-      amount: PREMIUM_AMOUNT,
-      currency: PREMIUM_CURRENCY,
-      desc: description,
-      email: user.email,
-      method,
-      sign: signature,
-      lang: "ru",
-    };
-    for (const [key, value] of Object.entries(fields)) body.set(key, value);
-
-    requestStarted = true;
     const response = await fetch(
-      `${ANYPAY_CREATE_PAYMENT_URL}/${encodeURIComponent(config.apiId)}`,
+      ONEPLAT_CREATE_PAYMENT_URL,
       {
         method: "POST",
         headers: {
+          "Content-Type": "application/json",
           Accept: "application/json",
+          "x-shop": config.shopId,
+          "x-secret": config.secretKey,
         },
-        body,
+        body: JSON.stringify(buildOnePlatCheckoutPayload({
+          orderId,
+          userId: user.id,
+          email: user.email,
+        })),
         signal: AbortSignal.timeout(PAYMENT_REQUEST_TIMEOUT_MS),
       },
     );
     providerStatus = response.status;
     definitiveProviderFailure =
       response.status >= 400 && response.status < 500;
-    const rawBody = await response.text();
-    providerResponseBody = redactAnyPayResponseText(rawBody);
-    let payload: unknown;
-    try {
-      payload = JSON.parse(rawBody);
-    } catch {
-      providerErrorDetail = getAnyPayErrorMessage(null, rawBody, response.status);
-      throw new Error(providerErrorDetail);
-    }
+    const payload: unknown = await response.json().catch(() => null);
     const responseRecord = asRecord(payload);
-    const result = asRecord(responseRecord?.result);
-    const paymentUrl = result?.payment_url;
-    const responsePayId = result?.pay_id == null ? null : String(result.pay_id);
-    if (
-      !response.ok ||
-      responsePayId !== orderId ||
-      !isAnyPayPaymentUrl(paymentUrl)
-    ) {
-      providerErrorDetail = getAnyPayErrorMessage(payload, rawBody, response.status);
-      if (response.ok) {
-        providerErrorDetail =
-          `Invalid AnyPay checkout response (missing or mismatched payment URL/order ID): ${providerErrorDetail}`;
-      }
-      throw new Error(providerErrorDetail);
+    definitiveProviderFailure ||= response.ok && responseRecord?.success === 0;
+    const checkout = parseOnePlatCheckoutResponse(payload);
+    if (!response.ok || !checkout) {
+      throw new Error("1plat returned an invalid checkout response");
     }
-    res.json({ payment_url: paymentUrl, orderId, provider: "anypay" });
+    if (checkout.providerReference) {
+      await pool.query(
+        `UPDATE payment_orders
+         SET provider_reference = $2
+         WHERE order_id = $1 AND provider = '1plat' AND status = 'pending'`,
+        [orderId, checkout.providerReference],
+      );
+    }
+    res.json({ url: checkout.url, orderId, provider: "1plat" });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    const safeTransportDetail = requestStarted && providerStatus === null
-      ? error instanceof Error && error.name === "TimeoutError"
-        ? "Timed out waiting for AnyPay to respond."
-        : "Could not reach the AnyPay API."
-      : null;
-    const returnedDetail = providerErrorDetail ?? safeTransportDetail;
-    const diagnostic = {
+    req.log.error({
       orderId,
       userId: user.id,
-      method,
       providerStatus,
-      providerError: returnedDetail,
-      responseBody: providerResponseBody,
-      error: errorMessage,
-    };
-    console.error("[AnyPay checkout creation failed]", diagnostic);
-    req.log.error(
-      diagnostic,
-      "AnyPay payment invoice creation failed",
-    );
+      error: error instanceof Error ? error.message : String(error),
+    }, "1plat payment invoice creation failed");
     if (orderCreated && definitiveProviderFailure) {
       await pool.query(
         `UPDATE payment_orders SET status = 'failed'
          WHERE order_id = $1 AND status = 'pending'`,
         [orderId],
       ).catch((dbError) => {
-        req.log.error({ orderId, error: dbError }, "Could not mark failed AnyPay payment order");
+        req.log.error({ orderId, error: dbError }, "Could not mark failed 1plat payment order");
       });
     }
-    const statusCode = providerStatus !== null && providerStatus >= 400 &&
-        providerStatus < 500
-      ? 400
-      : providerStatus === null && !requestStarted
-        ? 500
+    const statusCode = !orderCreated && providerStatus === null
+      ? 500
+      : providerStatus !== null && providerStatus >= 400 && providerStatus < 500
+        ? 400
         : 502;
-    const errorText = returnedDetail ??
-      "Не удалось создать счёт AnyPay. Проверьте серверные логи.";
     res.status(statusCode).json({
-      error: errorText,
-      ...(returnedDetail ? { details: returnedDetail } : {}),
+      error: "Не удалось создать счёт СБП. Попробуйте позже.",
     });
   }
 });
 
 router.post("/payment/webhook", async (req, res): Promise<void> => {
-  const config = getAnyPayWebhookConfig();
+  const config = getOnePlatConfig();
   if (!config) {
-    req.log.error("AnyPay webhook received while payment configuration is missing");
+    req.log.error("1plat webhook received while payment configuration is missing");
     res.status(503).type("text/plain").send("Payment integration is not configured");
     return;
   }
-  const notification = parseAnyPayNotification(req.body);
+  if (!verifyOnePlatWebhookSignature(req.body, config.secretKey)) {
+    req.log.warn("Rejected invalid 1plat webhook signature");
+    res.status(401).type("text/plain").send("Invalid payment signature");
+    return;
+  }
+  const notification = parseOnePlatWebhook(req.body);
   if (!notification) {
     res.status(400).type("text/plain").send("Invalid notification");
     return;
   }
   if (
-    notification.projectId !== config.projectId ||
-    notification.currency.toUpperCase() !== PREMIUM_CURRENCY ||
-    !isAnyPayPremiumAmount(notification.amount) ||
-    !verifyAnyPayNotificationSignature(notification, config.secretKey)
+    notification.amount !== ONEPLAT_PREMIUM_AMOUNT ||
+    (notification.shopId !== null && notification.shopId !== config.shopId)
   ) {
     req.log.warn(
-      { orderId: notification.payId },
-      "Rejected invalid AnyPay payment notification",
+      { orderId: notification.orderId },
+      "Rejected 1plat payment callback with mismatched details",
     );
     res.status(401).type("text/plain").send("Invalid payment signature or details");
     return;
   }
 
-  if (!isAnyPayPaidStatus(notification.status)) {
+  if (!isOnePlatPaidStatus(notification.status)) {
     sendWebhookOk(res);
     return;
   }
 
   try {
-    const result = await grantPremiumForOrder(notification.payId);
-    if (result === "not-found" || result === "not-pending") {
+    const result = await grantPremiumForOrder(
+      notification.orderId,
+      notification.userId,
+      notification.amount,
+      notification.paymentId,
+    );
+    if (result === "not-found" || result === "not-oneplat" || result === "invalid-order") {
       req.log.warn(
-        { orderId: notification.payId, result },
-        "AnyPay payment has no pending local order",
+        { orderId: notification.orderId, userId: notification.userId, result },
+        "1plat payment callback has no matching pending order",
       );
       res.status(404).type("text/plain").send("Order not found");
       return;
@@ -594,10 +556,10 @@ router.post("/payment/webhook", async (req, res): Promise<void> => {
   } catch (error) {
     req.log.error(
       {
-        orderId: notification.payId,
+        orderId: notification.orderId,
         error: error instanceof Error ? error.message : String(error),
       },
-      "AnyPay payment webhook processing failed",
+      "1plat payment webhook processing failed",
     );
     res.status(503).type("text/plain").send("Temporary payment processing error");
   }

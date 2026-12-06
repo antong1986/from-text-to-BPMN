@@ -35,8 +35,7 @@ type AuthStatus={
     isWhitelisted:boolean;
   };
 };
-type PaymentProvider='anypay'|'lemonsqueezy';
-type AnyPayMethod='sbp';
+type PaymentProvider='1plat'|'lemonsqueezy';
 type LemonSqueezyWindow=Window&{
   LemonSqueezy?:{
     Setup?:(options:{eventHandler:(event:unknown)=>void})=>void;
@@ -121,8 +120,10 @@ function isAllowedPaymentUrl(value: unknown, provider: PaymentProvider): value i
   if (typeof value !== 'string') return false;
   try {
     const url=new URL(value);
-    const domains=provider==='anypay'?['anypay.io']:['lemonsqueezy.com'];
-    return url.protocol==='https:'&&domains.some(domain=>url.hostname===domain||url.hostname.endsWith(`.${domain}`));
+    if(provider==='1plat'){
+      return url.protocol==='https:'&&url.hostname==='pay.1plat.cash'&&/^\/pay\/[A-Za-z\d-]+\/?$/.test(url.pathname);
+    }
+    return url.protocol==='https:'&&(url.hostname==='lemonsqueezy.com'||url.hostname.endsWith('.lemonsqueezy.com'));
   }catch{
     return false;
   }
@@ -320,7 +321,7 @@ function StudioApp(){
     try{await fetch(getApiUrl('/api/auth/logout'),{method:'POST',credentials:'include'});}
     finally{await refreshAuth();}
   };
-  const handlePaymentCheckout=async(provider:PaymentProvider,method?:AnyPayMethod)=>{
+  const handlePaymentCheckout=async(provider:PaymentProvider)=>{
     if(authStatus?.authenticated!==true||!authStatus.user||isPaymentPending)return;
     setIsPaymentPending(true);setPaymentFailed(false);setPaymentErrorMessage('');
     try{
@@ -328,17 +329,17 @@ function StudioApp(){
         method:'POST',
         credentials:'include',
         headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({provider,...(method?{method}:{})}),
+        body:JSON.stringify({provider}),
       });
       const payload=await response.json().catch(()=>null) as {url?:unknown;payment_url?:unknown;error?:unknown;details?:unknown}|null;
       if(response.status===401)await refreshAuth();
-      const checkoutUrl=provider==='anypay'?payload?.payment_url:payload?.url;
+      const checkoutUrl=payload?.url;
       if(!response.ok){
         const detail=typeof payload?.details==='string'?payload.details:typeof payload?.error==='string'?payload.error:'';
         throw new Error(detail||copy.paymentError);
       }
       if(!isAllowedPaymentUrl(checkoutUrl,provider))throw new Error(copy.paymentError);
-      if(provider==='anypay'){
+      if(provider==='1plat'){
         setIsPremiumPromptOpen(false);
         setIsPaymentMenuOpen(false);
         window.location.assign(checkoutUrl);
@@ -862,7 +863,7 @@ function StudioApp(){
             </button>
             {isPaymentMenuOpen&&<div className="payment-menu" id="premium-payment-menu" role="group" aria-label={copy.paymentCurrencyAria}>
               <div className="payment-menu-title">{copy.paymentCurrencyPrompt}</div>
-              <button type="button" className="payment-option" disabled={isPaymentPending} data-testid="button-pay-sbp" onClick={()=>void handlePaymentCheckout('anypay','sbp')}>
+              <button type="button" className="payment-option" disabled={isPaymentPending} data-testid="button-pay-sbp" onClick={()=>void handlePaymentCheckout('1plat')}>
                 <span className="payment-currency-mark" aria-hidden="true">₽</span>
                 <span>{copy.payInRublesSbp}</span>
               </button>
@@ -945,7 +946,7 @@ function StudioApp(){
         <h2 id="premium-required-heading">{copy.premiumRequiredTitle}</h2>
         <p>{copy.premiumRequiredMessage}</p>
         <div className="access-modal-options">
-          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('anypay','sbp')} data-testid="button-premium-sbp">
+          <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('1plat')} data-testid="button-premium-sbp">
             <span className="payment-currency-mark" aria-hidden="true">₽</span><span>{copy.payInRublesSbp}</span>
           </button>
           <button type="button" className="payment-option" disabled={isPaymentPending} onClick={()=>void handlePaymentCheckout('lemonsqueezy')} data-testid="button-premium-usd">

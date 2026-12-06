@@ -12,6 +12,7 @@ Turns written business-process descriptions into editable BPMN diagrams and tech
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - Required secret: `AI_API_KEY` — Google Gemini key; store it in Replit Secrets, never in source or `.env`
+- Production SBP payments use 1plat. Configure `ONEPLAT_SHOP_ID` and `ONEPLAT_SECRET_KEY` on Render and set the shop callback to `https://from-text-to-bpmn-api.onrender.com/api/payment/webhook`; Lemon Squeezy remains on its dedicated webhook.
 - Gemini endpoint and model are configured on the API Server artifact; the web app calls it through same-origin `/api` routes.
 
 ## Stack

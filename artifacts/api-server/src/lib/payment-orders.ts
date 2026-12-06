@@ -4,12 +4,23 @@ const createPaymentOrdersTableSql = `
     "user_id" INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     "amount" NUMERIC(10, 2) NOT NULL,
     "currency" VARCHAR(3) NOT NULL,
+    "provider" VARCHAR(32) NOT NULL DEFAULT '1plat',
     "status" VARCHAR(20) NOT NULL DEFAULT 'pending'
       CHECK ("status" IN ('pending', 'paid', 'failed')),
     "provider_reference" VARCHAR(128),
     "created_at" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "paid_at" TIMESTAMP
   )
+`;
+
+const addPaymentProviderColumnSql = `
+  ALTER TABLE "payment_orders"
+  ADD COLUMN IF NOT EXISTS "provider" VARCHAR(32) NOT NULL DEFAULT 'legacy'
+`;
+
+const setPaymentProviderDefaultSql = `
+  ALTER TABLE "payment_orders"
+  ALTER COLUMN "provider" SET DEFAULT '1plat'
 `;
 
 const renameLegacyAaioInvoiceColumnSql = `
@@ -52,6 +63,8 @@ export async function ensurePaymentOrdersTable(
 ): Promise<void> {
   await query(createPaymentOrdersTableSql);
   await query(renameLegacyAaioInvoiceColumnSql);
+  await query(addPaymentProviderColumnSql);
+  await query(setPaymentProviderDefaultSql);
   await query(createPaymentOrdersUserIndexSql);
 }
 

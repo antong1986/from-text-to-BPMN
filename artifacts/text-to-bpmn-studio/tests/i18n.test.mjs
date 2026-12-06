@@ -8,6 +8,8 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("ru").generateDiagram, "Сгенерировать диаграмму");
   assert.equal(getUiText("en").chatEmptyFirstLine, "Questions and suggestions about");
   assert.equal(getUiText("en").chatEmptySecondLine, "the generated diagram will appear here");
+  assert.equal(getUiText("en").payInRublesSbp, "Pay with SBP · 1000 ₽");
+  assert.equal(getUiText("ru").payInRublesSbp, "Оплатить через СБП · 1 000 ₽");
   assert.equal(
     getUiText("ru").authRequiredMessage,
     "Войдите через Google, чтобы сгенерировать ТЗ или схему БД (доступно 3 бесплатные генерации)",
