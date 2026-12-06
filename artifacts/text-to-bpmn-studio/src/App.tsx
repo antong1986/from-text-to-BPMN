@@ -457,7 +457,6 @@ function StudioApp(){
     document.querySelector('meta[name="description"]')?.setAttribute('content',copy.pageDescription);
     document.querySelector('meta[property="og:description"]')?.setAttribute('content',copy.pageDescription);
     document.querySelector('meta[name="twitter:description"]')?.setAttribute('content',copy.pageDescription);
-    try{window.localStorage.setItem('text-to-bpmn-language',language);}catch{/* Storage may be unavailable. */}
   },[language,copy]);
   useEffect(()=>{
     const xml=sqlSourceXmlRef.current;

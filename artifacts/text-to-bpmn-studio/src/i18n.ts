@@ -412,14 +412,7 @@ export function getUiText(language: Language): StudioCopy {
 }
 
 export function getInitialLanguage(): Language {
-  try {
-    return typeof window !== 'undefined' &&
-      window.localStorage.getItem('text-to-bpmn-language') === 'ru'
-      ? 'ru'
-      : 'en';
-  } catch {
-    return 'en';
-  }
+  return 'en';
 }
 
 const bpmnRussianTranslations: Record<string, string> = {

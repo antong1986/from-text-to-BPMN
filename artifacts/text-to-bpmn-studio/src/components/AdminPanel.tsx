@@ -122,11 +122,7 @@ const copy = {
 } satisfies Record<AdminLanguage, Record<string, string>>;
 
 function getInitialLanguage(): AdminLanguage {
-  try {
-    return window.localStorage.getItem("text-to-bpmn-language") === "ru" ? "ru" : "en";
-  } catch {
-    return "en";
-  }
+  return "en";
 }
 
 async function adminFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -299,7 +295,6 @@ export default function AdminPanel() {
   const toggleLanguage = () => {
     const next = language === "en" ? "ru" : "en";
     setLanguage(next);
-    try { window.localStorage.setItem("text-to-bpmn-language", next); } catch { /* Storage may be unavailable. */ }
   };
 
   if (checkingAccess) {
