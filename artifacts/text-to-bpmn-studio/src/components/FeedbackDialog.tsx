@@ -66,7 +66,9 @@ export default function FeedbackDialog({ language, email }: { language: Language
       const receipt = await mutation.mutateAsync({
         data: {
           message: message.trim(),
-          ...(contact.trim() ? { contact: contact.trim() } : {}),
+          ...(contact.trim() && contact.trim() !== email?.trim()
+            ? { contact: contact.trim() }
+            : {}),
           ...(pageUrl.length <= 500 ? { pageUrl } : {}),
         },
       });

@@ -801,7 +801,7 @@ function StudioApp(){
         </div>
       </section>
       <div className="control-rail-footer">
-        <span className="eyebrow">{copy.footerWorkflow}</span>
+        <span className="eyebrow">v0.1</span>
         <div className="studio-help-actions">
           <FeedbackDialog key={signedInUser?.email ?? 'guest'} language={language} email={signedInUser?.email}/>
           <FaqDialog language={language}/>

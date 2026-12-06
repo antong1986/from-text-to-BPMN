@@ -87,7 +87,7 @@ test('guest feedback delivers contact, sanitizes page URL and confirms success',
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { success: true });
     assert.equal(delivered.length, 1);
-    assert.match(delivered[0], /An idea &lt;b&gt;from a guest&lt;\/b&gt;/);
+    assert.match(delivered[0], /An idea <b>from a guest<\/b>/);
     assert.match(delivered[0], /@reply_handle/);
     assert.match(delivered[0], /guest@example.test/);
     assert.match(delivered[0], /https:\/\/example.test\/studio/);
@@ -98,8 +98,8 @@ test('guest feedback delivers contact, sanitizes page URL and confirms success',
 test('authenticated identity comes from the server session, not submitted email', async () => {
   await withFeedback({ user: { id: 7, email: 'account@example.test' } }, async ({ post, delivered }) => {
     assert.equal((await post({ message: 'Question', email: 'other@example.test' })).status, 200);
-    assert.match(delivered[0], /Account email:<\/b> account@example.test/);
-    assert.match(delivered[0], /Provided email \(unverified\):<\/b> other@example.test/);
+    assert.match(delivered[0], /Account email: account@example.test/);
+    assert.match(delivered[0], /Provided email \(unverified\): other@example.test/);
   });
 });
 
@@ -153,8 +153,8 @@ test('Telegram delivery uses Bot API JSON and rejects unconfirmed responses', as
     assert.equal(init.method, 'POST');
     const body = JSON.parse(init.body);
     assert.equal(body.chat_id, config.chatId);
-    assert.equal(body.parse_mode, 'HTML');
-    assert.match(body.text, /&lt;script&gt;&amp;/);
+    assert.equal(body.parse_mode, undefined);
+    assert.match(body.text, /<script>&/);
     return Response.json({ ok: true });
   });
   await assert.rejects(deliverFeedback(config, text, async () => Response.json({ ok: false })));

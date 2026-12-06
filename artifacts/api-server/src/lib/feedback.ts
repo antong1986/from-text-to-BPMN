@@ -44,10 +44,6 @@ export class FeedbackLimiter {
   }
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 export function feedbackPageUrl(raw: string): string | null {
   try {
     const url = new URL(raw);
@@ -61,20 +57,20 @@ export function feedbackPageUrl(raw: string): string | null {
 
 export function formatFeedback(data: FeedbackMessage, accountEmail?: string): string {
   const lines = [
-    '<b>Text-to-BPMN · Feedback</b>',
+    'Text-to-BPMN · Feedback',
     '',
-    escapeHtml(data.message),
+    data.message,
     '',
     accountEmail
-      ? `<b>Account email:</b> ${escapeHtml(accountEmail)}`
-      : '<b>Author:</b> Guest',
+      ? `Account email: ${accountEmail}`
+      : 'Author: Guest',
   ];
-  if (data.contact) lines.push(`<b>Reply contact:</b> ${escapeHtml(data.contact)}`);
+  if (data.contact) lines.push(`Reply contact: ${data.contact}`);
   if (data.email && data.email !== accountEmail) {
-    lines.push(`<b>Provided email (unverified):</b> ${escapeHtml(data.email)}`);
+    lines.push(`Provided email (unverified): ${data.email}`);
   }
-  if (data.pageUrl) lines.push(`<b>Page:</b> ${escapeHtml(data.pageUrl)}`);
-  lines.push(`<b>Sent at:</b> ${new Date().toISOString()}`);
+  if (data.pageUrl) lines.push(`Page: ${data.pageUrl}`);
+  lines.push(`Sent at: ${new Date().toISOString()}`);
   return lines.join('\n');
 }
 
@@ -89,7 +85,6 @@ export async function deliverFeedback(
     body: JSON.stringify({
       chat_id: config.chatId,
       text,
-      parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
     }),
     signal: AbortSignal.timeout(12000),
