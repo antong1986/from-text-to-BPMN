@@ -743,7 +743,6 @@ function StudioApp(){
         </div>
       </header>
       <section>
-        <div className="eyebrow" style={{marginBottom:5}}>{copy.descriptionStep}</div>
         <div className="description-head">
           <div className="section-title">{copy.describeProcess}</div>
           <button type="button" className="text-action" onClick={handleClearText} disabled={!hasTextToClear} title={hasTextToClear?copy.clearTextTitle:copy.nothingToClearTitle} data-testid="button-clear-text">{copy.clearText}</button>
