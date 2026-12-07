@@ -11,6 +11,12 @@ test('keeps short TXT content and removes metadata, page labels, and blank-line 
   assert.equal(result, 'Бизнес-процесс:\nКлиент создаёт заказ.\n\nСистема сохраняет его.');
 });
 
+test('preserves UTF-8 Markdown headings, lists, and indentation', async () => {
+  const input = '# Бизнес-процесс\n\n1. Создать заявку\n   - Проверить данные\n\n## Условия\n- Средств достаточно?';
+  const result = await extractAndFilterText(Buffer.from(input, 'utf8'), '.MD');
+  assert.equal(result, input);
+});
+
 test('extracts paragraph and table text from DOCX', async () => {
   const result = await extractAndFilterText(minimalDocx, 'docx');
   assert.match(result, /Клиент оформляет заказ\./);
@@ -38,7 +44,7 @@ test('preserves full process content under the character limit regardless of wor
 });
 
 test('rejects unsupported, unreadable, and malformed document input', async () => {
-  await assert.rejects(extractAndFilterText(Buffer.from('text'), 'pdf'), /Only .docx and .txt/);
+  await assert.rejects(extractAndFilterText(Buffer.from('text'), 'pdf'), /Only .docx, .txt, and .md/);
   await assert.rejects(extractAndFilterText(Buffer.from(' \n \n '), 'txt'), /does not contain readable text/);
   await assert.rejects(extractAndFilterText(Buffer.from('not a zip'), 'docx'), /valid DOCX archive/);
 });

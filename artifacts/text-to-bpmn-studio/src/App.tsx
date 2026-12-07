@@ -752,7 +752,7 @@ function StudioApp(){
             {isDocumentUploading?copy.processingDocument:copy.importDocument}
           </button>
           <span className="import-note">{copy.importNote}</span>
-          <input ref={documentInput} type="file" accept=".docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden aria-label={copy.chooseDocument} data-testid="input-import-document" onChange={event=>{
+          <input ref={documentInput} type="file" accept=".docx,.txt,.md,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden aria-label={copy.chooseDocument} data-testid="input-import-document" onChange={event=>{
             const file=event.target.files?.[0];
             if(file)void handleDocumentSelected(file);
             event.target.value='';

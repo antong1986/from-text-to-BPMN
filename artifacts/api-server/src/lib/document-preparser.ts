@@ -35,6 +35,25 @@ function cleanText(text: string): string {
   return compact.join("\n").trim();
 }
 
+function cleanMarkdown(text: string): string {
+  const lines = text
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\f/g, "\n")
+    .replace(/\0/g, "")
+    .split("\n")
+    .filter((line) => !metadataLine.test(line.trim()) && !pageFooter.test(line.trim()));
+
+  const compact: string[] = [];
+  for (const line of lines) {
+    if (!line.trim() && (!compact.length || !compact.at(-1)?.trim())) continue;
+    compact.push(line);
+  }
+
+  while (compact.length && !compact.at(-1)?.trim()) compact.pop();
+  return compact.join("\n");
+}
+
 function truncateAtWordBoundary(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const prefix = text.slice(0, maxChars);
@@ -61,8 +80,8 @@ function filterLongDocument(text: string): string {
 }
 
 /**
- * Extracts usable process text from plain-text or Word documents and removes
- * common document noise before the description is sent to the AI provider.
+ * Extracts usable process text from Markdown, plain-text, or Word documents
+ * and removes common document noise before sending it to the AI provider.
  */
 export async function extractAndFilterText(
   fileBytes: Uint8Array,
@@ -70,20 +89,22 @@ export async function extractAndFilterText(
 ): Promise<string> {
   const extension = fileExtension.toLowerCase().replace(/^\./, "");
   let extracted: string;
+  let cleaned: string;
 
-  if (extension === "txt") {
+  if (extension === "txt" || extension === "md") {
     extracted = decodeTextFile(fileBytes);
+    cleaned = extension === "md" ? cleanMarkdown(extracted) : cleanText(extracted);
   } else if (extension === "docx") {
     if (fileBytes.length < 4 || fileBytes[0] !== 0x50 || fileBytes[1] !== 0x4b) {
       throw new Error("The uploaded file is not a valid DOCX archive.");
     }
     const result = await mammoth.extractRawText({buffer:Buffer.from(fileBytes)});
     extracted = result.value;
+    cleaned = cleanText(extracted);
   } else {
-    throw new Error("Only .docx and .txt files are supported.");
+    throw new Error("Only .docx, .txt, and .md files are supported.");
   }
 
-  const cleaned = cleanText(extracted);
   if (!cleaned) throw new Error("The document does not contain readable text.");
 
   if (cleaned.length <= MAX_FILTERED_CHARS) return cleaned;

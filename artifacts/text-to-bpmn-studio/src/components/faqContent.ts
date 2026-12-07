@@ -25,7 +25,7 @@ export const faqContent: Record<Language, {
         questions: [
           {
             question: 'How do I generate a BPMN diagram?',
-            answer: 'Describe your business process in plain text in the "Describe the business process" field on the left panel—or upload an existing file via "Import document" (DOCX, TXT, up to 5 MB)—and click "Generate diagram".',
+            answer: 'Describe your business process in plain text in the "Describe the business process" field on the left panel—or upload an existing file via "Import document" (DOCX, TXT, MD, up to 5 MB)—and click "Generate diagram".',
           },
           {
             question: 'Can I edit an existing BPMN diagram?',
@@ -85,7 +85,7 @@ export const faqContent: Record<Language, {
         questions: [
           {
             question: 'Как сгенерировать BPMN-диаграмму?',
-            answer: `Опишите бизнес-процесс своими словами в поле «${ruUi.describeProcess}» на левой панели или загрузите готовый файл через «${ruUi.importDocument}» (DOCX, TXT до 5 МБ), а затем нажмите «${ruUi.generateDiagram}».`,
+            answer: `Опишите бизнес-процесс своими словами в поле «${ruUi.describeProcess}» на левой панели или загрузите готовый файл через «${ruUi.importDocument}» (DOCX, TXT, MD до 5 МБ), а затем нажмите «${ruUi.generateDiagram}».`,
           },
           {
             question: 'Можно ли доработать уже готовую схему?',

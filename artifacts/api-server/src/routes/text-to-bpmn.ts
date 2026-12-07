@@ -320,7 +320,9 @@ const documentUpload = multer({
   limits: {fileSize:MAX_DOCUMENT_BYTES,files:1,fields:0,parts:1},
   fileFilter(_req,file,callback) {
     const extension = extname(file.originalname).toLowerCase();
-    callback(null,extension === ".docx" || extension === ".txt");
+    const mimeType = file.mimetype.toLowerCase().split(";")[0].trim();
+    const isMarkdownMime = ["text/markdown","text/plain","application/octet-stream",""].includes(mimeType);
+    callback(null,extension === ".docx" || extension === ".txt" || (extension === ".md" && isMarkdownMime));
   },
 });
 
@@ -338,7 +340,7 @@ function receiveDocument(req:Request,res:import("express").Response,next:import(
       {error:error instanceof Error ? error.message : "upload failed"},
       "Document upload could not be parsed",
     );
-    res.status(400).json({error:"Не удалось принять файл. Загрузите документ .docx или .txt."});
+    res.status(400).json({error:"Не удалось принять файл. Загрузите документ .docx, .txt или .md."});
   });
 }
 
@@ -366,7 +368,7 @@ router.post("/generate", checkBPMNLimits, async (req, res): Promise<void> => {
 router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Promise<void> => {
   const file=req.file;
   if(!file) {
-    res.status(400).json({error:"Выберите файл .docx или .txt для импорта."});
+    res.status(400).json({error:"Выберите файл .docx, .txt или .md для импорта."});
     return;
   }
 

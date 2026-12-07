@@ -158,6 +158,29 @@ test("User Flow endpoint rejects diagrams without user tasks without spending a 
   });
 });
 
+test("document upload accepts Markdown MIME types and parses Markdown before generation", async () => {
+  const user = {
+    id: 42,
+    isWhitelisted: false,
+    isPremium: false,
+    premiumUntil: null,
+    freeGenerationsLeft: 1,
+  };
+
+  for (const mimeType of ["text/markdown", "application/octet-stream"]) {
+    await withServer(createApp(user), async (url) => {
+      const form = new FormData();
+      form.append("file", new Blob([" \n\n"], { type: mimeType }), "empty-process.md");
+      const response = await fetch(url.replace("/generate-user-flow", "/upload-document"), {
+        method: "POST",
+        body: form,
+      });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: "В документе не найден читаемый текст." });
+    });
+  }
+});
+
 test("User Flow endpoint reserves one shared free credit and returns only the Mermaid flow", async () => {
   queries.length = 0;
   const user = {
