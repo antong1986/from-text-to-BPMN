@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import { extname } from "node:path";
 import multer from "multer";
-import { fetchWithRetry } from "../lib/fetch-with-retry";
+import { fetchWithRetry, isTimeoutError } from "../lib/fetch-with-retry";
 import { BPMN_RESPONSE_FORMAT } from "../lib/bpmn-response-format";
 import { getRefinementIssue } from "../lib/bpmn-refinement";
 import { parseBpmnGraph, parseBpmnRefinement, parseBpmnSelectionEdit } from "../lib/parse-bpmn-graph";
@@ -36,6 +36,7 @@ import {
 import { generateBpmnSqlSchema } from "../lib/bpmn-sql-schema";
 import {
   BPMN_USER_FLOW_SYSTEM_PROMPT,
+  buildCompactBpmnUserFlowPrompt,
   buildBpmnUserFlowLanguageInstruction,
   detectUserFlowLanguage,
   parseBpmnUserFlowContext,
@@ -62,11 +63,56 @@ const DEFAULT_AI_BASE_URL =
 const DEFAULT_AI_MODEL_NAME = "gemini-3.6-flash";
 const MAX_TOKENS = 16384;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const USER_FLOW_MODEL = "google/gemini-3.8-flash";
+const USER_FLOW_TOTAL_TIMEOUT_MS = 10_000;
+const USER_FLOW_ATTEMPT_TIMEOUT_MS = 8_000;
 
 type ChatMessage = { role: "system" | "user"; content: string };
 type ModelResult =
   | { content: string }
   | { error: string; status: number };
+
+function extractOpenRouterContent(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return null;
+  const text = value.flatMap((part) => {
+    if (!part || typeof part !== "object") return [];
+    const candidate = part as { type?: unknown; text?: unknown };
+    return candidate.type === "text" && typeof candidate.text === "string"
+      ? [candidate.text]
+      : [];
+  }).join("\n");
+  return text || null;
+}
+
+function sanitizeProviderDetail(detail: string, apiKey: string): string {
+  return detail
+    .replaceAll(apiKey, "[redacted]")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+
+async function describeOpenRouterFailure(response: Response, apiKey: string): Promise<string> {
+  let detail = "";
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object") {
+      const error = (body as { error?: unknown }).error;
+      if (typeof error === "string") detail = error;
+      else if (error && typeof error === "object") {
+        const object = error as { message?: unknown; code?: unknown };
+        if (typeof object.message === "string") detail = object.message;
+        else if (typeof object.code === "string") detail = object.code;
+      }
+    }
+  } catch {
+    detail = "provider response body was not valid JSON";
+  }
+  const suffix = detail ? `: ${sanitizeProviderDetail(detail, apiKey)}` : "";
+  return `OpenRouter returned HTTP ${response.status}${suffix}`;
+}
 
 function getAiBaseUrl(): string {
   return (process.env.AI_BASE_URL || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");
@@ -659,42 +705,130 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
     return;
   }
 
-  if (!ensureAiApiKey(res)) return;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: "OPENROUTER_API_KEY is not configured in the app's Secrets." });
+    return;
+  }
   if (!(await consumeBPMNGeneration(req))) {
     sendPaymentRequired(res, req.bpmnLimitMode);
     return;
   }
   const language = detectUserFlowLanguage(context, input.data.language);
-  const result = await callModel(
-    [
-      {
-        role: "system",
-        content: `${BPMN_USER_FLOW_SYSTEM_PROMPT}\n\n${buildBpmnUserFlowLanguageInstruction(language)}`,
+  const compactContext = JSON.stringify(buildCompactBpmnUserFlowPrompt(context));
+  const model = USER_FLOW_MODEL;
+  const compactBytes = Buffer.byteLength(compactContext);
+  const xmlBytes = Buffer.byteLength(input.data.xml);
+  req.log.debug({
+    model,
+    xmlBytes,
+    compactContextBytes: compactBytes,
+    reductionPercent: xmlBytes > 0 ? Math.round((1 - compactBytes / xmlBytes) * 100) : 0,
+  }, "Prepared compact BPMN context for User Flow");
+
+  let response: Response;
+  try {
+    response = await fetchWithRetry(`${OPENROUTER_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        ...(process.env.APP_URL ? { "HTTP-Referer": process.env.APP_URL } : {}),
+        "X-Title": "Text-to-BPMN Studio",
       },
-      {
-        role: "user",
-        content: JSON.stringify(context, null, 2),
-      },
-    ],
-    req,
-    true,
-  );
-  if ("error" in result) {
-    res.status(result.status).json({ error: result.error });
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        max_tokens: 8192,
+        messages: [
+          {
+            role: "system",
+            content: `${BPMN_USER_FLOW_SYSTEM_PROMPT}\n\n${buildBpmnUserFlowLanguageInstruction(language)}`,
+          },
+          { role: "user", content: compactContext },
+        ],
+      }),
+    }, {
+      totalTimeoutMs: USER_FLOW_TOTAL_TIMEOUT_MS,
+      attemptTimeoutMs: USER_FLOW_ATTEMPT_TIMEOUT_MS,
+      initialRetryDelayMs: 200,
+      maxRetryDelayMs: 800,
+      onRetry: (attempt, status) => req.log.warn(
+        { model, attempt, status }, "Retrying a transient OpenRouter User Flow failure",
+      ),
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown network error";
+    const timedOut = isTimeoutError(error);
+    const reason = timedOut
+      ? `OpenRouter timed out after ${USER_FLOW_TOTAL_TIMEOUT_MS} ms. The compact graph contained ${compactBytes} bytes; try again or reduce the diagram.`
+      : `OpenRouter request failed: ${sanitizeProviderDetail(detail, apiKey)}`;
+    req.log.error({ event: "user_flow_generation_failed", model, status: timedOut ? 504 : 503, reason }, "User Flow provider request failed");
+    res.status(timedOut ? 504 : 503).json({ error: reason });
     return;
   }
 
-  const parsed = parseBpmnUserFlowResponse(result.content);
-  const output = parsed === null ? null : GenerateUserFlowResponse.safeParse(parsed);
-  if (!output || !output.success) {
-    req.log.warn({ model: getAiModelName() }, "Gemini returned an invalid User Flow");
-    res.status(502).json({ error: "Gemini returned a User Flow in an invalid format." });
+  if (!response.ok) {
+    const reason = await describeOpenRouterFailure(response, apiKey);
+    const status = response.status === 429 ? 503 : 502;
+    req.log.error({ event: "user_flow_generation_failed", model, status, providerStatus: response.status, reason }, "OpenRouter rejected User Flow generation");
+    res.status(status).json({ error: reason });
+    return;
+  }
+
+  let providerPayload: unknown;
+  try {
+    providerPayload = await response.json();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "invalid response body";
+    const reason = `OpenRouter returned HTTP 200 but its response could not be parsed as JSON: ${detail}`;
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter response envelope was invalid");
+    res.status(502).json({ error: reason });
+    return;
+  }
+
+  const choice = providerPayload && typeof providerPayload === "object"
+    ? (providerPayload as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }).choices?.[0]
+    : undefined;
+  if (choice?.finish_reason === "length") {
+    const reason = "OpenRouter stopped at the output token limit before completing the User Flow JSON.";
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter truncated User Flow response");
+    res.status(502).json({ error: reason });
+    return;
+  }
+  const content = extractOpenRouterContent(choice?.message?.content);
+  if (!content) {
+    const reason = "OpenRouter returned no text in choices[0].message.content.";
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter returned an empty User Flow");
+    res.status(502).json({ error: reason });
+    return;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = parseBpmnUserFlowResponse(content);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "OpenRouter returned an invalid JSON or Mermaid response.";
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter User Flow parsing failed");
+    res.status(502).json({ error: reason });
+    return;
+  }
+  const output = GenerateUserFlowResponse.safeParse(parsed);
+  if (!output.success) {
+    const validationReason = output.error.issues
+      .slice(0, 4)
+      .map((issue) => `${issue.path.join(".") || "response"}: ${issue.message}`)
+      .join("; ");
+    const reason = `OpenRouter User Flow schema validation failed: ${validationReason}`;
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter User Flow did not match the response schema");
+    res.status(502).json({ error: reason });
     return;
   }
   const allowedRoles = new Set(context.processes.flatMap((process) => process.roles.map((role) => role.name)));
   if (output.data.screens.some((screen) => !allowedRoles.has(screen.role))) {
-    req.log.warn({ model: getAiModelName() }, "Gemini included a role that is not assigned to a BPMN User Task");
-    res.status(502).json({ error: "Gemini returned a User Flow with a role that is not present in the BPMN diagram." });
+    const reason = "OpenRouter response contains a screen role that is not assigned to a BPMN User Task.";
+    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter included an unknown User Flow role");
+    res.status(502).json({ error: reason });
     return;
   }
   res.json(output.data);

@@ -6,6 +6,7 @@ import {
 } from "../../../lib/api-zod/src/generated/api.ts";
 import {
   buildBpmnUserFlowLanguageInstruction,
+  buildCompactBpmnUserFlowPrompt,
   detectUserFlowLanguage,
   parseBpmnUserFlowContext,
   parseBpmnUserFlowResponse,
@@ -59,6 +60,30 @@ test("BPMN user-flow context keeps only lanes and pools that contain User Tasks"
   assert.equal(context.processes[0].nodes.some(node => node.type === "serviceTask"), true);
 });
 
+test("User Flow prompt drops BPMN diagram coordinates and is over five times smaller", async () => {
+  const xmlWithDiagram = collaborationXml
+    .replace(
+      'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"',
+      'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"',
+    )
+    .replace("</bpmn:definitions>", `
+      <bpmndi:BPMNDiagram id="Diagram_1">
+        <bpmndi:BPMNPlane id="Plane_1" bpmnElement="Collaboration_1">
+          ${Array.from({ length: 300 }, (_, index) =>
+            `<bpmndi:BPMNShape id="Shape_${index}" bpmnElement="Task_User"><dc:Bounds x="${index * 1000}" y="${index * 2000}" width="120" height="80"/></bpmndi:BPMNShape>`,
+          ).join("")}
+        </bpmndi:BPMNPlane>
+      </bpmndi:BPMNDiagram>
+    </bpmn:definitions>`);
+  const context = await parseBpmnUserFlowContext(xmlWithDiagram);
+  const compact = JSON.stringify(buildCompactBpmnUserFlowPrompt(context));
+
+  assert.doesNotMatch(compact, /BPMNDiagram|BPMNShape|Bounds|x="|y="/);
+  assert.match(compact, /"Support agent"/);
+  assert.match(compact, /"Customer"/);
+  assert.ok(Buffer.byteLength(compact) * 5 < Buffer.byteLength(xmlWithDiagram));
+});
+
 test("language follows diagram labels and falls back to the interface language", async () => {
   const russianContext = await parseBpmnUserFlowContext(`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
     <bpmn:process id="P"><bpmn:laneSet id="L"><bpmn:lane id="Lane" name="Специалист">
@@ -91,13 +116,24 @@ test("User Flow response validates Mermaid grouping and screen details", () => {
   assert.deepEqual(GenerateUserFlowResponse.parse(valid), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(valid)), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
-  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({
+  assert.deepEqual(parseBpmnUserFlowResponse(`Here is the result:\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
+  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `${valid.mermaid}\n  click screen_review "https://example.com"`,
-  })), null);
-  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({
+  })), /invalid Mermaid flowchart/);
+  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: "sequenceDiagram\n  A->>B: Click",
-  })), null);
-  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({ ...valid, screens: [] })), null);
+  })), /invalid Mermaid flowchart/);
+  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ ...valid, screens: [] })), /empty screen list/);
+  const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
+    ...valid,
+    mermaid: `flowchart TD
+  subgraph role_support["Support (agent)"]
+    screen_review["Review [request] {now}"]
+  end`,
+  }));
+  assert.match(sanitized.mermaid, /Support agent/);
+  assert.match(sanitized.mermaid, /Review request now/);
+  assert.throws(() => parseBpmnUserFlowResponse("```json\n{not json}\n```"), /invalid JSON/);
 });

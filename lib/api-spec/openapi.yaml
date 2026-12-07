@@ -403,7 +403,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: AI provider credentials are not configured
+          description: OpenRouter is unavailable or credentials are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: OpenRouter did not answer within the User Flow time limit
           content:
             application/json:
               schema:

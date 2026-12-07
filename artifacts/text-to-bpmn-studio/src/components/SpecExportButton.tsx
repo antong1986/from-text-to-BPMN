@@ -18,6 +18,16 @@ type Props = {
   onGenerated: () => Promise<void>;
 };
 
+function getUserFlowErrorMessage(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const data = 'data' in error ? (error as { data?: unknown }).data : null;
+  if (data && typeof data === 'object' && 'error' in data) {
+    const message = (data as { error?: unknown }).error;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return error instanceof Error && error.message.trim() ? error.message : null;
+}
+
 export default function SpecExportButton({
   xml,
   getCurrentXml,
@@ -83,7 +93,7 @@ export default function SpecExportButton({
         setUserFlowOpen(false);
         return;
       }
-      setUserFlowError(copy.userFlowGenerationError);
+      setUserFlowError(getUserFlowErrorMessage(error) ?? copy.userFlowGenerationError);
     }finally{
       setUserFlowLoading(false);
     }

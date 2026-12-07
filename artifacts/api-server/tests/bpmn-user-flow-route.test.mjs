@@ -69,7 +69,7 @@ const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524
   </bpmn:lane></bpmn:laneSet><bpmn:userTask id="Task_1" name="Подтвердить заявку"/></bpmn:process>
 </bpmn:definitions>`;
 
-function createApp(user) {
+function createApp(user, logEntries = []) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -77,7 +77,10 @@ function createApp(user) {
     if (user) req.user = user;
     req.log = {
       warn() {},
-      error() {},
+      debug() {},
+      error(fields, message) {
+        logEntries.push({ fields, message });
+      },
       info() {},
     };
     next();
@@ -164,22 +167,21 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
     premiumUntil: null,
     freeGenerationsLeft: 1,
   };
-  const previousKey = process.env.AI_API_KEY;
-  const previousBaseUrl = process.env.AI_BASE_URL;
+  const previousKey = process.env.OPENROUTER_API_KEY;
   const previousFetch = globalThis.fetch;
   let providerRequest;
-  process.env.AI_API_KEY = "synthetic-user-flow-key";
-  process.env.AI_BASE_URL = "https://user-flow.test/v1";
+  process.env.OPENROUTER_API_KEY = "synthetic-user-flow-key";
   globalThis.fetch = async (input, init) => {
-    if (!String(input).startsWith("https://user-flow.test/")) {
+    if (!String(input).startsWith("https://openrouter.ai/")) {
       return previousFetch(input, init);
     }
-    assert.equal(String(input), "https://user-flow.test/v1/chat/completions");
+    assert.equal(String(input), "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer synthetic-user-flow-key");
     providerRequest = JSON.parse(init.body);
     return new Response(JSON.stringify({
       choices: [{
         message: {
-          content: JSON.stringify({
+          content: `\`\`\`json\n${JSON.stringify({
             mermaid: `flowchart TD
   subgraph role_customer["Клиент"]
     screen_confirm["Подтверждение заявки"]
@@ -190,7 +192,7 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
               elements: ["Номер заявки"],
               transitions: ["Подтвердить → Экран результата"],
             }],
-          }),
+          })}\n\`\`\``,
         },
       }],
     }), {
@@ -212,13 +214,58 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
       assert.match(result.mermaid, /^flowchart TD/);
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);
+      assert.equal(providerRequest.model, "google/gemini-3.8-flash");
       assert.match(providerRequest.messages[0].content, /ТОЛЬКО РУССКИЙ/);
+      assert.match(providerRequest.messages[0].content, /Never put literal parentheses/);
+      const compactContext = JSON.parse(providerRequest.messages[1].content);
+      assert.equal(Object.hasOwn(compactContext, "xml"), false);
+      assert.deepEqual(compactContext.p[0].r, ["Клиент"]);
+      assert.deepEqual(compactContext.p[0].n[0], ["n1", "U", "Подтвердить заявку", 0]);
+      assert.equal(JSON.stringify(providerRequest).includes("BPMNDiagram"), false);
     });
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env.AI_API_KEY;
-    else process.env.AI_API_KEY = previousKey;
-    if (previousBaseUrl === undefined) delete process.env.AI_BASE_URL;
-    else process.env.AI_BASE_URL = previousBaseUrl;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  }
+});
+
+test("User Flow endpoint returns OpenRouter HTTP status details and logs the cause", async () => {
+  queries.length = 0;
+  const user = {
+    id: 42,
+    isWhitelisted: false,
+    isPremium: false,
+    premiumUntil: null,
+    freeGenerationsLeft: 1,
+  };
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const logEntries = [];
+  process.env.OPENROUTER_API_KEY = "synthetic-user-flow-key";
+  globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://openrouter.ai/")) {
+      return new Response(JSON.stringify({
+        error: { message: "Provider quota exhausted", code: 429 },
+      }), { status: 429, headers: { "Content-Type": "application/json" } });
+    }
+    return previousFetch(input, init);
+  };
+
+  try {
+    await withServer(createApp(user, logEntries), async (url) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xml, language: "en" }),
+      });
+      assert.equal(response.status, 503);
+      assert.match((await response.json()).error, /OpenRouter returned HTTP 429: Provider quota exhausted/);
+      assert.ok(logEntries.some(({ fields }) => fields?.event === "user_flow_generation_failed"));
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
   }
 });
