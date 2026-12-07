@@ -35,6 +35,8 @@ import type {
   BpmnSpecResponse,
   BpmnSqlSchemaInput,
   BpmnSqlSchemaResponse,
+  BpmnUserFlowInput,
+  BpmnUserFlowResponse,
   BpmnXmlGenerateInput,
   BpmnXmlGenerateResponse,
   DocumentUploadInput,
@@ -906,6 +908,94 @@ export const useGenerateSpec = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getGenerateSpecMutationOptions(options));
+    }
+
+export const getGenerateUserFlowUrl = () => {
+
+
+
+
+  return `/api/generate-user-flow`
+}
+
+/**
+ * @summary Generate a UI user flow from BPMN XML
+ */
+export const generateUserFlow = async (bpmnUserFlowInput: BpmnUserFlowInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnUserFlowResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BpmnUserFlowResponse>(getGenerateUserFlowUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(bpmnUserFlowInput)
+  }
+);}
+
+
+
+
+
+export const getGenerateUserFlowMutationKey = () => ['generateUserFlow'] as const;
+
+export const getGenerateUserFlowMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateUserFlow>>, TError,GenerateUserFlowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateUserFlow>>, TError,GenerateUserFlowMutationVariables, TContext> => {
+
+const mutationKey = getGenerateUserFlowMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateUserFlow>>, GenerateUserFlowMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  generateUserFlow(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateUserFlowMutationResult = NonNullable<Awaited<ReturnType<typeof generateUserFlow>>>
+    export type GenerateUserFlowMutationBody = BodyType<BpmnUserFlowInput>
+    export type GenerateUserFlowMutationError = ErrorType<ErrorResponse>
+    export type GenerateUserFlowMutationVariables = {data: BodyType<BpmnUserFlowInput>}
+
+    /**
+ * @summary Generate a UI user flow from BPMN XML
+ */
+export const useGenerateUserFlow = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateUserFlow>>, TError,GenerateUserFlowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof generateUserFlow>>,
+        TError,
+        GenerateUserFlowMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateUserFlowMutationOptions(options));
     }
 
 export const getGenerateSqlSchemaUrl = () => {

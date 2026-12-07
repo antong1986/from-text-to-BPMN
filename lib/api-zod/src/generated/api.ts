@@ -296,6 +296,39 @@ export const GenerateSpecResponse = zod.object({
 
 
 /**
+ * @summary Generate a UI user flow from BPMN XML
+ */
+export const generateUserFlowBodyXmlMax = 900000;
+
+
+
+export const GenerateUserFlowBody = zod.object({
+  "xml": zod.string().min(1).max(generateUserFlowBodyXmlMax).describe('Current BPMN XML exported from the live modeler.'),
+  "language": zod.enum(['en', 'ru']).describe('Interface language used when diagram labels are inconclusive.')
+})
+
+
+
+
+
+
+
+
+
+
+
+export const GenerateUserFlowResponse = zod.object({
+  "mermaid": zod.string().min(1),
+  "screens": zod.array(zod.object({
+  "name": zod.string().min(1),
+  "role": zod.string().min(1),
+  "elements": zod.array(zod.string().min(1)).min(1),
+  "transitions": zod.array(zod.string().min(1)).min(1)
+})).min(1)
+})
+
+
+/**
  * @summary Generate a SQL schema from BPMN XML
  */
 export const generateSqlSchemaBodyXmlMax = 900000;

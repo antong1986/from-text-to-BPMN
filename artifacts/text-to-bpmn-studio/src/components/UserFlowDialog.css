@@ -1,0 +1,42 @@
+.user-flow-overlay { position:fixed; inset:0; z-index:10000; background:#172a2bb3; backdrop-filter:blur(4px); }
+.user-flow-modal { position:fixed; inset:50% auto auto 50%; z-index:10001; display:flex; flex-direction:column; width:min(980px,calc(100vw - 32px)); max-height:min(92dvh,1000px); transform:translate(-50%,-50%); overflow:hidden; border:1px solid #dae1dc; border-radius:16px; background:#fbfcfa; color:#354541; box-shadow:0 24px 70px #14292745; outline:none; }
+.user-flow-header { display:flex; flex:none; align-items:flex-start; justify-content:space-between; gap:14px; padding:18px 20px 14px; border-bottom:1px solid #e2e8e4; background:#fff; }
+.user-flow-title { margin:0; color:#254c41; font:700 17px/1.35 var(--app-font-display); }
+.user-flow-description { margin:5px 0 0; color:#84918d; font-size:11px; line-height:1.55; }
+.user-flow-close { display:flex; flex:none; width:31px; height:31px; align-items:center; justify-content:center; border:1px solid #d9e0dd; border-radius:8px; background:#fff; color:#53635f; }
+.user-flow-close:hover { background:#eff5f1; }
+.user-flow-actions { display:flex; flex:none; flex-wrap:wrap; gap:7px; padding:10px 18px; border-bottom:1px solid #e7ece8; background:#fbfcfa; }
+.user-flow-actions button { display:inline-flex; align-items:center; gap:6px; border:1px solid #d9e0dd; border-radius:8px; padding:7px 10px; background:#fff; color:#53635f; font-size:10px; font-weight:550; }
+.user-flow-actions button:hover:not(:disabled) { border-color:#a9beb3; background:#f3f8f4; }
+.user-flow-actions button:disabled { cursor:not-allowed; opacity:.48; }
+.user-flow-body { min-height:0; padding:16px 18px 20px; overflow:auto; overscroll-behavior:contain; }
+.user-flow-loading { display:flex; min-height:180px; align-items:center; justify-content:center; gap:10px; color:#63756d; font-size:13px; }
+.user-flow-loader { animation:user-flow-spin 1s linear infinite; }
+@keyframes user-flow-spin { to { transform:rotate(360deg); } }
+.user-flow-error,.user-flow-render-error { border:1px solid #f1c8c4; border-radius:9px; padding:12px 14px; background:#fff7f6; color:#a23c35; font-size:12px; line-height:1.6; }
+.user-flow-section + .user-flow-section { margin-top:22px; }
+.user-flow-section > h3 { margin:0 0 10px; color:#496258; font-size:12px; font-weight:650; letter-spacing:.02em; }
+.user-flow-chart-scroll { max-height:460px; overflow:auto; overscroll-behavior:contain; border:1px solid #e0e8e3; border-radius:11px; padding:16px; background:#fff; }
+.user-flow-chart { display:flex; min-width:max-content; min-height:150px; justify-content:center; }
+.user-flow-chart svg { display:block; max-width:none; height:auto; }
+.user-flow-render-error { color:#667770; border-color:#e0e8e3; background:#f8faf8; }
+.user-flow-screen-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:10px; }
+.user-flow-screen { min-width:0; border:1px solid #e0e8e3; border-radius:10px; padding:13px 14px; background:#fff; }
+.user-flow-screen-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:5px 12px; }
+.user-flow-screen-heading h4 { min-width:0; margin:0; color:#344f44; font-size:12px; font-weight:650; line-height:1.5; overflow-wrap:anywhere; }
+.user-flow-role { color:#778780; font-size:10px; }
+.user-flow-screen-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:11px; }
+.user-flow-screen-columns h5 { margin:0 0 5px; color:#60756a; font-size:10px; font-weight:650; }
+.user-flow-screen-columns ul { display:grid; gap:4px; margin:0; padding-left:16px; color:#5d6c65; font-size:10px; line-height:1.55; overflow-wrap:anywhere; }
+@media (max-width:600px) {
+  .user-flow-modal { width:calc(100vw - 16px); max-height:calc(100dvh - 16px); border-radius:12px; }
+  .user-flow-header { padding:14px 14px 11px; }
+  .user-flow-actions { padding:9px 12px; }
+  .user-flow-actions button { padding:7px 8px; font-size:9px; }
+  .user-flow-body { padding:12px; }
+  .user-flow-chart-scroll { max-height:360px; padding:10px; }
+  .user-flow-screen-columns { grid-template-columns:1fr; gap:10px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .user-flow-loader { animation-duration:2s; }
+}

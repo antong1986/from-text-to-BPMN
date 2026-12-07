@@ -14,6 +14,8 @@ import {
   RefineBpmnResponse,
   GenerateSpecBody,
   GenerateSpecResponse,
+  GenerateUserFlowBody,
+  GenerateUserFlowResponse,
   GenerateSqlSchemaBody,
   GenerateSqlSchemaResponse,
   EditBpmnSelectionBody,
@@ -32,6 +34,13 @@ import {
   hasBpmnLabelsInWrongLanguage,
 } from "../lib/bpmn-xml";
 import { generateBpmnSqlSchema } from "../lib/bpmn-sql-schema";
+import {
+  BPMN_USER_FLOW_SYSTEM_PROMPT,
+  buildBpmnUserFlowLanguageInstruction,
+  detectUserFlowLanguage,
+  parseBpmnUserFlowContext,
+  parseBpmnUserFlowResponse,
+} from "../lib/bpmn-user-flow";
 import {
   BPMN_GRAPH_SYSTEM_PROMPT,
   BPMN_REFINEMENT_SYSTEM_PROMPT,
@@ -628,6 +637,66 @@ router.post("/generate-spec", checkBPMNLimits, async (req, res): Promise<void> =
     return;
   }
 
+  res.json(output.data);
+});
+
+router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<void> => {
+  const input = GenerateUserFlowBody.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: "A valid BPMN XML document and interface language are required." });
+    return;
+  }
+
+  let context: Awaited<ReturnType<typeof parseBpmnUserFlowContext>>;
+  try {
+    context = await parseBpmnUserFlowContext(input.data.xml);
+  } catch {
+    res.status(400).json({ error: "A valid BPMN XML document with a process is required." });
+    return;
+  }
+  if (!context.userTaskCount) {
+    res.status(400).json({ error: "The diagram has no human-facing User Tasks to turn into a flow." });
+    return;
+  }
+
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
+  const language = detectUserFlowLanguage(context, input.data.language);
+  const result = await callModel(
+    [
+      {
+        role: "system",
+        content: `${BPMN_USER_FLOW_SYSTEM_PROMPT}\n\n${buildBpmnUserFlowLanguageInstruction(language)}`,
+      },
+      {
+        role: "user",
+        content: JSON.stringify(context, null, 2),
+      },
+    ],
+    req,
+    true,
+  );
+  if ("error" in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  const parsed = parseBpmnUserFlowResponse(result.content);
+  const output = parsed === null ? null : GenerateUserFlowResponse.safeParse(parsed);
+  if (!output || !output.success) {
+    req.log.warn({ model: getAiModelName() }, "Gemini returned an invalid User Flow");
+    res.status(502).json({ error: "Gemini returned a User Flow in an invalid format." });
+    return;
+  }
+  const allowedRoles = new Set(context.processes.flatMap((process) => process.roles.map((role) => role.name)));
+  if (output.data.screens.some((screen) => !allowedRoles.has(screen.role))) {
+    req.log.warn({ model: getAiModelName() }, "Gemini included a role that is not assigned to a BPMN User Task");
+    res.status(502).json({ error: "Gemini returned a User Flow with a role that is not present in the BPMN diagram." });
+    return;
+  }
   res.json(output.data);
 });
 

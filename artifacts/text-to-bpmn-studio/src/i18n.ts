@@ -99,6 +99,21 @@ export interface StudioCopy {
   sqlDescription: string;
   copied: string;
   copySql: string;
+  userFlowGenerate: string;
+  userFlowGenerating: string;
+  userFlowTitle: string;
+  userFlowDescription: string;
+  userFlowDiagram: string;
+  userFlowScreens: string;
+  userFlowRole: string;
+  userFlowElements: string;
+  userFlowTransitions: string;
+  userFlowCopyCode: string;
+  userFlowDownloadSvg: string;
+  userFlowDownloadMarkdown: string;
+  userFlowCopied: string;
+  userFlowGenerationError: string;
+  userFlowRenderError: string;
   close: string;
   tasks: string;
   gateways: string;
@@ -234,6 +249,21 @@ const english: StudioCopy = {
   sqlGenerationError: 'Could not generate the SQL schema. Check the diagram and try again.',
   copied: 'Copied',
   copySql: 'Copy SQL',
+  userFlowGenerate: 'Generate User Flow',
+  userFlowGenerating: 'Generating User Flow…',
+  userFlowTitle: 'User Flow for UI/UX Design',
+  userFlowDescription: 'Screens, actions, and transitions derived from the current BPMN diagram.',
+  userFlowDiagram: 'User flow diagram',
+  userFlowScreens: 'Screen registry',
+  userFlowRole: 'Role',
+  userFlowElements: 'Key interface elements',
+  userFlowTransitions: 'Transitions',
+  userFlowCopyCode: 'Copy Mermaid code',
+  userFlowDownloadSvg: 'Download SVG',
+  userFlowDownloadMarkdown: 'Download Markdown (.md)',
+  userFlowCopied: 'Mermaid code copied.',
+  userFlowGenerationError: 'Could not generate the User Flow. Check the diagram and try again.',
+  userFlowRenderError: 'The Mermaid diagram could not be rendered. You can still copy its code or download the screen registry.',
   close: 'Close',
   tasks: 'Tasks',
   gateways: 'Gateways',
@@ -369,6 +399,21 @@ const russian: StudioCopy = {
   sqlGenerationError: 'Не удалось сформировать SQL-схему. Проверьте диаграмму и повторите попытку.',
   copied: 'Скопировано',
   copySql: 'Копировать SQL',
+  userFlowGenerate: 'Сгенерировать User Flow',
+  userFlowGenerating: 'Генерирую User Flow…',
+  userFlowTitle: 'User Flow для UI/UX-дизайнера',
+  userFlowDescription: 'Экраны, действия и переходы по текущей BPMN-диаграмме.',
+  userFlowDiagram: 'Диаграмма User Flow',
+  userFlowScreens: 'Реестр экранов',
+  userFlowRole: 'Роль',
+  userFlowElements: 'Ключевые элементы интерфейса',
+  userFlowTransitions: 'Переходы',
+  userFlowCopyCode: 'Копировать Mermaid-код',
+  userFlowDownloadSvg: 'Скачать SVG',
+  userFlowDownloadMarkdown: 'Скачать Markdown (.md)',
+  userFlowCopied: 'Mermaid-код скопирован.',
+  userFlowGenerationError: 'Не удалось сгенерировать User Flow. Проверьте диаграмму и повторите попытку.',
+  userFlowRenderError: 'Не удалось отобразить Mermaid-диаграмму. Код и реестр экранов доступны для экспорта.',
   close: 'Закрыть',
   tasks: 'Задачи',
   gateways: 'Шлюзы',

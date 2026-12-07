@@ -360,6 +360,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /generate-user-flow:
+    post:
+      operationId: generateUserFlow
+      tags: [text-to-bpmn]
+      summary: Generate a UI user flow from BPMN XML
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BpmnUserFlowInput"
+      responses:
+        "200":
+          description: Generated Mermaid flow and screen registry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BpmnUserFlowResponse"
+        "400":
+          description: Invalid BPMN request or diagram has no user tasks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Google sign-in is required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "402":
+          description: Free generation limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The AI provider returned an error or invalid flow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: AI provider credentials are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /generate-sql-schema:
     post:
       operationId: generateSqlSchema
@@ -1017,6 +1065,53 @@ components:
         spec:
           type: string
       required: [spec]
+    BpmnUserFlowInput:
+      type: object
+      properties:
+        xml:
+          type: string
+          minLength: 1
+          maxLength: 900000
+          description: Current BPMN XML exported from the live modeler.
+        language:
+          type: string
+          enum: [en, ru]
+          description: Interface language used when diagram labels are inconclusive.
+      required: [xml, language]
+    BpmnUserFlowScreen:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          minLength: 1
+        elements:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        transitions:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+      required: [name, role, elements, transitions]
+    BpmnUserFlowResponse:
+      type: object
+      properties:
+        mermaid:
+          type: string
+          minLength: 1
+        screens:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/BpmnUserFlowScreen"
+      required: [mermaid, screens]
     BpmnSqlSchemaInput:
       type: object
       properties:

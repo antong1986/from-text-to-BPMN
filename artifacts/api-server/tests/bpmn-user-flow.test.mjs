@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  GenerateUserFlowBody,
+  GenerateUserFlowResponse,
+} from "../../../lib/api-zod/src/generated/api.ts";
+import {
+  buildBpmnUserFlowLanguageInstruction,
+  detectUserFlowLanguage,
+  parseBpmnUserFlowContext,
+  parseBpmnUserFlowResponse,
+} from "../src/lib/bpmn-user-flow.ts";
+
+const collaborationXml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:collaboration id="Collaboration_1">
+    <bpmn:participant id="Participant_1" name="Customer support" processRef="Process_1"/>
+    <bpmn:participant id="Participant_2" name="Customer" processRef="Process_2"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Process_1" name="Support process">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="Lane_1" name="Support agent">
+        <bpmn:flowNodeRef>Task_User</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Service</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_2" name="Automation">
+        <bpmn:flowNodeRef>Task_Background</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:userTask id="Task_User" name="Проверить заявку"/>
+    <bpmn:serviceTask id="Task_Service" name="Сохранить заявку"/>
+    <bpmn:serviceTask id="Task_Background" name="Отправить уведомление"/>
+  </bpmn:process>
+  <bpmn:process id="Process_2" name="Customer process">
+    <bpmn:userTask id="Task_Customer" name="Confirm details"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+
+test("User Flow request requires current XML and an interface language", () => {
+  assert.equal(GenerateUserFlowBody.parse({
+    xml: collaborationXml,
+    language: "ru",
+  }).language, "ru");
+  assert.throws(() => GenerateUserFlowBody.parse({ xml: collaborationXml }));
+});
+
+test("BPMN user-flow context keeps only lanes and pools that contain User Tasks", async () => {
+  const context = await parseBpmnUserFlowContext(collaborationXml);
+  assert.equal(context.userTaskCount, 2);
+  assert.equal(context.processes[0].pool, "Customer support");
+  assert.deepEqual(context.processes[0].roles, [{
+    name: "Support agent",
+    userTaskIds: ["Task_User"],
+  }]);
+  assert.deepEqual(context.processes[1].roles, [{
+    name: "Customer",
+    userTaskIds: ["Task_Customer"],
+  }]);
+  assert.equal(context.processes[0].nodes.some(node => node.type === "serviceTask"), true);
+});
+
+test("language follows diagram labels and falls back to the interface language", async () => {
+  const russianContext = await parseBpmnUserFlowContext(`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+    <bpmn:process id="P"><bpmn:laneSet id="L"><bpmn:lane id="Lane" name="Специалист">
+      <bpmn:flowNodeRef>Task_1</bpmn:flowNodeRef>
+    </bpmn:lane></bpmn:laneSet><bpmn:userTask id="Task_1" name="Проверить заявку"/></bpmn:process>
+  </bpmn:definitions>`);
+  assert.equal(detectUserFlowLanguage(russianContext, "en"), "ru");
+
+  const unnamedContext = await parseBpmnUserFlowContext(`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+    <bpmn:process id="P"><bpmn:userTask id="Task_1"/></bpmn:process>
+  </bpmn:definitions>`);
+  assert.equal(detectUserFlowLanguage(unnamedContext, "ru"), "ru");
+  assert.match(buildBpmnUserFlowLanguageInstruction("en"), /ENGLISH ONLY/);
+  assert.match(buildBpmnUserFlowLanguageInstruction("ru"), /ТОЛЬКО РУССКИЙ/);
+});
+
+test("User Flow response validates Mermaid grouping and screen details", () => {
+  const valid = {
+    mermaid: `flowchart TD
+  subgraph role_support["Support agent"]
+    screen_review["Review request"]
+  end`,
+    screens: [{
+      name: "Review request",
+      role: "Support agent",
+      elements: ["Request details"],
+      transitions: ["Approve → Confirmation screen"],
+    }],
+  };
+  assert.deepEqual(GenerateUserFlowResponse.parse(valid), valid);
+  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(valid)), valid);
+  assert.deepEqual(parseBpmnUserFlowResponse(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
+  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({
+    ...valid,
+    mermaid: `${valid.mermaid}\n  click screen_review "https://example.com"`,
+  })), null);
+  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({
+    ...valid,
+    mermaid: "sequenceDiagram\n  A->>B: Click",
+  })), null);
+  assert.equal(parseBpmnUserFlowResponse(JSON.stringify({ ...valid, screens: [] })), null);
+});

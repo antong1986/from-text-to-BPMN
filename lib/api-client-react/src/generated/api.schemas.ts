@@ -442,6 +442,52 @@ export interface BpmnSpecResponse {
   spec: string;
 }
 
+/**
+ * Interface language used when diagram labels are inconclusive.
+ */
+export type BpmnUserFlowInputLanguage = typeof BpmnUserFlowInputLanguage[keyof typeof BpmnUserFlowInputLanguage];
+
+
+export const BpmnUserFlowInputLanguage = {
+  en: 'en',
+  ru: 'ru',
+} as const;
+
+export interface BpmnUserFlowInput {
+  /**
+     * Current BPMN XML exported from the live modeler.
+     * @minLength 1
+     * @maxLength 900000
+     */
+  xml: string;
+  /** Interface language used when diagram labels are inconclusive. */
+  language: BpmnUserFlowInputLanguage;
+}
+
+export interface BpmnUserFlowScreen {
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  role: string;
+  /**
+     * @minItems 1
+     * @items.minLength 1
+     */
+  elements: string[];
+  /**
+     * @minItems 1
+     * @items.minLength 1
+     */
+  transitions: string[];
+}
+
+export interface BpmnUserFlowResponse {
+  /** @minLength 1 */
+  mermaid: string;
+  /** @minItems 1 */
+  screens: BpmnUserFlowScreen[];
+}
+
 export type BpmnSqlSchemaInputLanguage = typeof BpmnSqlSchemaInputLanguage[keyof typeof BpmnSqlSchemaInputLanguage];
 
 
