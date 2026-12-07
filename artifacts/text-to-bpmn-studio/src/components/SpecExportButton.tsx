@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileText, ChevronDown, X, Workflow } from 'lucide-react';
+import { FileText, ChevronDown, X, Workflow, Database } from 'lucide-react';
 import { useGenerateSpec, useGenerateUserFlow, type BpmnUserFlowResponse } from '@workspace/api-client-react';
 import { buildDocxFromMarkdown } from '../utils/exportDocx';
 import { downloadFile } from '../utils/downloadFile';
@@ -12,9 +12,11 @@ type Props = {
   sourceDescription: string;
   disabled: boolean;
   hasDiagram: boolean;
+  databasePending: boolean;
   language: Language;
   onAccessRequest: () => Promise<boolean>;
   onAccessError: (error: unknown) => Promise<boolean>;
+  onGenerateDatabase: () => void;
   onGenerated: () => Promise<void>;
 };
 
@@ -34,9 +36,11 @@ export default function SpecExportButton({
   sourceDescription,
   disabled,
   hasDiagram,
+  databasePending,
   language,
   onAccessRequest,
   onAccessError,
+  onGenerateDatabase,
   onGenerated,
 }: Props) {
   const copy=getUiText(language);
@@ -44,7 +48,7 @@ export default function SpecExportButton({
   const ref=useRef<HTMLDivElement>(null);
   const specMutation=useGenerateSpec();
   const userFlowMutation=useGenerateUserFlow();
-  const isPending=specMutation.isPending||userFlowMutation.isPending;
+  const isPending=specMutation.isPending||userFlowMutation.isPending||databasePending;
   const [userFlowOpen,setUserFlowOpen]=useState(false);
   const [userFlowLoading,setUserFlowLoading]=useState(false);
   const [userFlowError,setUserFlowError]=useState('');
@@ -98,14 +102,20 @@ export default function SpecExportButton({
       setUserFlowLoading(false);
     }
   };
+  const generateDatabase=()=>{
+    setOpen(false);
+    setError(false);
+    if(disabled||isPending)return;
+    onGenerateDatabase();
+  };
   const toggleMenu=async()=>{
     if(disabled||isPending||!(await onAccessRequest()))return;
     setOpen(value=>!value);
   };
   return <div ref={ref} style={{position:'relative'}}>
     <span style={{display:'inline-flex'}} title={disabled&&hasDiagram?copy.specTooltip:undefined}>
-    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled} onClick={()=>void toggleMenu()} aria-expanded={open} data-testid="button-generate-spec">
-      {isPending?<><span className="spin"/>{userFlowMutation.isPending?copy.userFlowGenerating:copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
+    <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled||isPending} onClick={()=>void toggleMenu()} aria-expanded={open} data-testid="button-generate-spec">
+      {isPending?<><span className="spin"/>{databasePending?copy.sqlGenerating:userFlowMutation.isPending?copy.userFlowGenerating:copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
     </button>
     </span>
     {open&&!disabled&&<div className="spec-menu" role="menu" data-testid="menu-spec-export">
@@ -113,6 +123,8 @@ export default function SpecExportButton({
       <button type="button" role="menuitem" onClick={()=>void download('docx')} data-testid="button-spec-docx"><FileText size={13}/> {copy.specDownloadWord}</button>
       <div className="spec-menu-separator" role="separator"/>
       <button type="button" role="menuitem" onClick={()=>void generateUserFlow()} data-testid="button-generate-user-flow"><Workflow size={13}/> {copy.userFlowGenerate}</button>
+      <div className="spec-menu-separator" role="separator"/>
+      <button type="button" role="menuitem" onClick={generateDatabase} data-testid="button-generate-sql"><Database size={13}/> {copy.databaseButton}</button>
     </div>}
     {error&&<div className="spec-error" role="alert" data-testid="status-spec-error">
       <button type="button" className="spec-error-close" onClick={()=>setError(false)} aria-label={copy.closeError} title={copy.close} data-testid="button-close-spec-error"><X size={16} aria-hidden="true"/></button>

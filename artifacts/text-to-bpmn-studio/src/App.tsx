@@ -851,8 +851,7 @@ function StudioApp(){
               aria-label={copy.importDiagram}
             />
           </div>
-          <button type="button" className="secondary-btn" disabled={!hasGenerated} onClick={()=>void handleGenerateSqlSchema()} data-testid="button-generate-sql">{sqlSchemaMutation.isPending?<><span className="spin"/>{copy.sqlGenerating}</>:copy.databaseButton}</button>
-          <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} language={language} onAccessRequest={ensureGenerationAccess} onAccessError={handleGenerationAccessError} onGenerated={async()=>{await refreshAuth();}}/>
+          <SpecExportButton xml={currentXml} getCurrentXml={getCurrentDiagramXml} sourceDescription={userInput} disabled={!hasGenerated} hasDiagram={hasGenerated} databasePending={sqlSchemaMutation.isPending} language={language} onAccessRequest={ensureGenerationAccess} onAccessError={handleGenerationAccessError} onGenerateDatabase={()=>void handleGenerateSqlSchema()} onGenerated={async()=>{await refreshAuth();}}/>
           {signedInUser&&!signedInUser.hasActivePremium&&!signedInUser.isWhitelisted&&<div className="payment-control">
             <button
               type="button"

@@ -45,8 +45,8 @@ export const faqContent: Record<Language, {
             answer: 'After generating a diagram, the AI validator automatically reviews your process logic, finds bottlenecks or missing branches, and asks clarifying questions in the chat panel. You can reply directly in the chat to refine the diagram, or click "Select on diagram" to inspect specific elements.',
           },
           {
-            question: 'What do "Database schema" and "Generate specification" do?',
-            answer: 'Once your diagram is ready, these tools automatically turn your visual workflow into technical artifacts: a Database schema (data entities and tables inferred from the process) and a structured Specification document for developers and analysts.',
+            question: 'Where can I generate project documents?',
+            answer: 'Open "Generate specification" in the top panel to download Markdown or Word, create a User Flow, or generate a Database Schema from your diagram.',
           },
         ],
       },
@@ -105,8 +105,8 @@ export const faqContent: Record<Language, {
             answer: `После построения схемы ${ruUi.validatorTitle.toLowerCase()} автоматически проверяет логику процесса, находит узкие места или пропущенные ветки и задаёт уточняющие вопросы в чате слева. Вы можете отвечать прямо в диалоге, чтобы улучшить схему, или нажать «${ruUi.selectOnDiagram}», чтобы подсветить нужные элементы на холсте.`,
           },
           {
-            question: `Зачем нужны кнопки «${ruUi.databaseButton}» и «${ruUi.specGenerate}»?`,
-            answer: `Когда диаграмма готова, эти инструменты превращают схему процесса в готовую техническую документацию: «${ruUi.databaseButton}» проектирует структуру таблиц и сущностей БД под ваш процесс, а «${ruUi.specGenerate}» формирует текстовое ТЗ / спецификацию для команды разработки.`,
+            question: `Где сформировать документацию по проекту?`,
+            answer: `Откройте меню «${ruUi.specGenerate}» в верхней панели: там можно скачать ТЗ в форматах Markdown или Word, сформировать User Flow или схему БД.`,
           },
         ],
       },
