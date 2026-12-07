@@ -5,9 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { BpmnGraph } from './bpmnGraph';
 
 export interface DocumentUploadResponse {
   description: string;
-  graph: BpmnGraph;
 }

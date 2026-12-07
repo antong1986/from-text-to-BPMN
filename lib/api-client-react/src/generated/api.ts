@@ -579,7 +579,7 @@ export const getUploadDocumentUrl = () => {
 }
 
 /**
- * @summary Extract a process description from a document and generate its BPMN graph
+ * @summary Read the text of a document for diagram generation
  */
 export const uploadDocument = async (documentUploadInput: DocumentUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<DocumentUploadResponse> => {
     const formData = new FormData();
@@ -633,7 +633,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UploadDocumentMutationVariables = {data: BodyType<DocumentUploadInput>}
 
     /**
- * @summary Extract a process description from a document and generate its BPMN graph
+ * @summary Read the text of a document for diagram generation
  */
 export const useUploadDocument = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadDocument>>, TError,UploadDocumentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

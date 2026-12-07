@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import express from "express";
 import { once } from "node:events";
@@ -194,11 +195,124 @@ test("document upload returns Markdown and TXT immediately without auth, model c
         assert.deepEqual(await response.json(), { description: sample.expected });
       });
     }
+    const docx = await readFile(new URL("./fixtures/minimal-process.docx", import.meta.url));
+    await withServer(createApp(null), async (url) => {
+      const form = new FormData();
+      form.append(
+        "file",
+        new Blob([docx], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
+        "process.docx",
+      );
+      const response = await fetch(url.replace("/generate-user-flow", "/upload-document"), {
+        method: "POST",
+        body: form,
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.match(payload.description, /Клиент оформляет заказ\./);
+      assert.equal("graph" in payload, false);
+    });
   } finally {
     globalThis.fetch = previousFetch;
   }
   assert.equal(providerCalls, 0);
   assert.equal(queries.length, 0);
+});
+
+async function generateWithGeminiFailure(primaryFailure) {
+  queries.length = 0;
+  process.env.AI_API_KEY = "synthetic-gemini-key";
+  process.env.AI_BASE_URL = "https://gemini.test/v1beta/openai";
+  process.env.AI_MODEL_NAME = "gemini-3.6-flash";
+  process.env.OPENROUTER_API_KEY = "synthetic-openrouter-key";
+
+  const previousFetch = globalThis.fetch;
+  const counts = { primary: 0, fallback: 0 };
+  const graph = {
+    nodes: [
+      { id: "start", type: "start", name: "Начало" },
+      { id: "task", type: "userTask", name: "Оформить заказ" },
+      { id: "end", type: "end", name: "Завершение" },
+    ],
+    edges: [
+      { from: "start", to: "task" },
+      { from: "task", to: "end" },
+    ],
+  };
+  let fallbackRequest;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://gemini.test/")) {
+      counts.primary++;
+      if (primaryFailure === "timeout") {
+        throw Object.assign(new Error("The operation was aborted due to timeout"), {
+          name: "TimeoutError",
+        });
+      }
+      return new Response(JSON.stringify({ error: { message: "temporary provider failure" } }), {
+        status: primaryFailure,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url === "https://openrouter.ai/api/v1/chat/completions") {
+      counts.fallback++;
+      fallbackRequest = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ graph }) } }],
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return previousFetch(input, init);
+  };
+
+  try {
+    const user = {
+      id: 42,
+      isWhitelisted: false,
+      isPremium: false,
+      premiumUntil: null,
+      freeGenerationsLeft: 1,
+    };
+    let result;
+    await withServer(createApp(user), async (url) => {
+      const response = await fetch(url.replace("/generate-user-flow", "/generate"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: "Клиент оформляет заказ и подтверждает оплату." }),
+      });
+      result = { status: response.status, payload: await response.json() };
+    });
+    return { ...result, counts, fallbackRequest, user };
+  } finally {
+    globalThis.fetch = previousFetch;
+    delete process.env.AI_API_KEY;
+    delete process.env.AI_BASE_URL;
+    delete process.env.AI_MODEL_NAME;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+}
+
+for (const providerStatus of [503, 502, 429]) {
+  test(`diagram generation falls back to OpenRouter after Gemini HTTP ${providerStatus}`, async () => {
+    const result = await generateWithGeminiFailure(providerStatus);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.payload.graph.nodes.map(({ id }) => id), ["start", "task", "end"]);
+    assert.equal(result.counts.primary, 3);
+    assert.equal(result.counts.fallback, 1);
+    assert.equal(result.fallbackRequest.model, "google/gemini-3.8-flash");
+    assert.equal(result.user.freeGenerationsLeft, 0);
+  });
+}
+
+test("diagram generation falls back to OpenRouter after Gemini times out", async () => {
+  const result = await generateWithGeminiFailure("timeout");
+  assert.equal(result.status, 200);
+  assert.equal(result.counts.primary, 3);
+  assert.equal(result.counts.fallback, 1);
+  assert.equal(result.fallbackRequest.model, "google/gemini-3.8-flash");
 });
 
 test("User Flow endpoint reserves one shared free credit and returns only the Mermaid flow", async () => {

@@ -112,28 +112,14 @@ export const LogoutUserResponse = zod.void()
 
 
 /**
- * @summary Extract a process description from a document and generate its BPMN graph
+ * @summary Read the text of a document for diagram generation
  */
 export const UploadDocumentBody = zod.object({
   "file": zod.instanceof(Blob)
 })
 
 export const UploadDocumentResponse = zod.object({
-  "description": zod.string(),
-  "graph": zod.object({
-  "nodes": zod.array(zod.object({
-  "id": zod.string(),
-  "type": zod.enum(['start', 'end', 'intermediateEvent', 'userTask', 'serviceTask', 'gateway']),
-  "gatewayType": zod.enum(['exclusive', 'parallel']).optional().describe('Gateway semantics for gateway nodes; omitted values default to exclusive.'),
-  "eventType": zod.enum(['catch', 'throw']).optional().describe('Direction for intermediate events; omitted values default to catch.'),
-  "name": zod.string()
-})),
-  "edges": zod.array(zod.object({
-  "from": zod.string(),
-  "to": zod.string(),
-  "condition": zod.string().optional()
-}))
-})
+  "description": zod.string()
 })
 
 

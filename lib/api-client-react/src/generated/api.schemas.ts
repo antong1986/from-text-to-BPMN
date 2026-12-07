@@ -133,7 +133,6 @@ export interface BpmnGenerateResponse {
 
 export interface DocumentUploadResponse {
   description: string;
-  graph: BpmnGraph;
 }
 
 export interface BpmnSelectedElement {
