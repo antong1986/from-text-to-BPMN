@@ -16,26 +16,17 @@
 .user-flow-error,.user-flow-render-error { border:1px solid #f1c8c4; border-radius:9px; padding:12px 14px; background:#fff7f6; color:#a23c35; font-size:12px; line-height:1.6; }
 .user-flow-section + .user-flow-section { margin-top:22px; }
 .user-flow-section > h3 { margin:0 0 10px; color:#496258; font-size:12px; font-weight:650; letter-spacing:.02em; }
-.user-flow-chart-scroll { max-height:460px; overflow:auto; overscroll-behavior:contain; border:1px solid #e0e8e3; border-radius:11px; padding:16px; background:#fff; }
+.user-flow-chart-scroll { max-height:min(70dvh,760px); overflow:auto; overscroll-behavior:contain; border:1px solid #e0e8e3; border-radius:11px; padding:16px; background:#fff; }
 .user-flow-chart { display:flex; min-width:max-content; min-height:150px; justify-content:center; }
 .user-flow-chart svg { display:block; max-width:none; height:auto; }
 .user-flow-render-error { color:#667770; border-color:#e0e8e3; background:#f8faf8; }
-.user-flow-screen-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:10px; }
-.user-flow-screen { min-width:0; border:1px solid #e0e8e3; border-radius:10px; padding:13px 14px; background:#fff; }
-.user-flow-screen-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:5px 12px; }
-.user-flow-screen-heading h4 { min-width:0; margin:0; color:#344f44; font-size:12px; font-weight:650; line-height:1.5; overflow-wrap:anywhere; }
-.user-flow-role { color:#778780; font-size:10px; }
-.user-flow-screen-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:11px; }
-.user-flow-screen-columns h5 { margin:0 0 5px; color:#60756a; font-size:10px; font-weight:650; }
-.user-flow-screen-columns ul { display:grid; gap:4px; margin:0; padding-left:16px; color:#5d6c65; font-size:10px; line-height:1.55; overflow-wrap:anywhere; }
 @media (max-width:600px) {
   .user-flow-modal { width:calc(100vw - 16px); max-height:calc(100dvh - 16px); border-radius:12px; }
   .user-flow-header { padding:14px 14px 11px; }
   .user-flow-actions { padding:9px 12px; }
   .user-flow-actions button { padding:7px 8px; font-size:9px; }
   .user-flow-body { padding:12px; }
-  .user-flow-chart-scroll { max-height:360px; padding:10px; }
-  .user-flow-screen-columns { grid-template-columns:1fr; gap:10px; }
+  .user-flow-chart-scroll { max-height:min(72dvh,680px); padding:10px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .user-flow-loader { animation-duration:2s; }

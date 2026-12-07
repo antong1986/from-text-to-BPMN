@@ -194,25 +194,23 @@ export function buildCompactBpmnUserFlowPrompt(
 
 export const BPMN_USER_FLOW_SYSTEM_PROMPT = `You are a UI/UX analyst translating BPMN business processes into user-facing flows.
 Return only valid JSON, with no Markdown fences or commentary, matching this shape:
-{"mermaid":"flowchart TD\\n  subgraph role_1[\\"Role\\"]\\n    screen_1[\\"Screen: ...\\"]\\n  end\\n  screen_1 -->|Action| screen_2","screens":[{"name":"Screen name","role":"User role","elements":["Key field or UI element"],"transitions":["Action / button → condition → next screen"]}]}
+{"mermaid":"flowchart TD\\n  subgraph role_1[\\"Role\\"]\\n    action_1[\\"Approve request\\"]\\n  end\\n  action_1 --> action_2"}
 Requirements:
-- Create screens only for human-facing BPMN User Tasks (including Manual Tasks). Never create screens for Service Tasks, Script Tasks, Send Tasks, or other automated background work.
-- Include only human roles represented by BPMN lanes or pools that contain User Tasks. Group Mermaid nodes under a separate subgraph for each such role.
+- Generate only a process flow diagram; do not produce UI layouts, wireframes, or control specifications.
+- Group human actions under the BPMN roles supplied in lanes or pools. Do not invent roles.
 - Preserve role names exactly as supplied in the BPMN context; do not invent additional roles.
-- Use concise output with no filler: screen names must be 2–4 words; put the key fields and controls in one short line per screen; keep transitions brief.
-- Translate each user task into a screen state and user actions. Format each transition as Screen → Action/Button → Branch condition → Next screen.
-- Preserve sequence, branching conditions, and the meaning of the BPMN. Automated steps may be omitted from the visible screens, but do not invent user actions or screens for them.
+- Use concise output with no filler. Represent BPMN tasks as short action steps, gateway branches with their conditions, and sequence flows as transitions.
+- Preserve sequence, branching conditions, and the meaning of the BPMN. Include automated steps when needed to preserve the process logic; do not invent actions.
 - The input is compact JSON, not XML. In it, p is a process name, pool is an optional participant name, r is the role-name list, n contains [node id, type, label, role index?], and e contains [source id, target id, optional branch condition]. Node types are U for human task, A for automated task, G for gateway, and E for event.
 - Use Mermaid flowchart TD or LR syntax only. Write every subgraph or node declaration on its own line with the exact safe form id["Visible text"]. Put edges on separate lines. Never put literal parentheses (), square brackets [], braces {}, or double quotes inside subgraph or node text; rephrase those characters as words or punctuation.
 - Use simple unique node ids, quote all visible node and subgraph labels, and do not include HTML, click directives, Mermaid init directives, or external links.
-- The screens array must be a concise registry of the same screens present in the diagram. Each item must include a screen name, role, key interface elements, and transitions.
-- Do not include pools or lanes without any User Tasks. If no human-facing task exists, return an empty screens array and a minimal flowchart.
-- Return every sentence, Mermaid label, role, and screen element in the requested language.`;
+- Do not include pools or lanes without human tasks. If no human-facing task exists, return a minimal flowchart.
+- Return every Mermaid label, role, action, and branch condition in the requested language.`;
 
 export function buildBpmnUserFlowLanguageInstruction(language: "en" | "ru"): string {
   return language === "ru"
-    ? "ЯЗЫК — ТОЛЬКО РУССКИЙ. Пиши на русском языке, сохраняя смысл подписей диаграммы. Все заголовки экранов, роли, элементы интерфейса, переходы и видимые подписи Mermaid должны быть русскими."
-    : "LANGUAGE — ENGLISH ONLY. Write in English, preserving the BPMN meaning. All screen names, roles, UI elements, transitions, and visible Mermaid labels must be in English.";
+    ? "ЯЗЫК — ТОЛЬКО РУССКИЙ. Пиши на русском языке, сохраняя смысл BPMN. Все роли, действия, ветвления и видимые подписи Mermaid должны быть русскими."
+    : "LANGUAGE — ENGLISH ONLY. Write in English, preserving the BPMN meaning. All roles, actions, branches, and visible Mermaid labels must be in English.";
 }
 
 function extractJsonObject(content: string): string | null {
@@ -269,21 +267,20 @@ export function parseBpmnUserFlowResponse(content: string): unknown {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("OpenRouter JSON response must be an object.");
   }
-  const value = parsed as { mermaid?: unknown; screens?: unknown };
-  if (typeof value.mermaid !== "string" || !Array.isArray(value.screens)) {
-    throw new Error("OpenRouter JSON must contain string mermaid and array screens fields.");
+  const value = parsed as { mermaid?: unknown };
+  if (typeof value.mermaid !== "string") {
+    throw new Error("OpenRouter JSON must contain a string mermaid field.");
   }
   const flowchart = sanitizeMermaidNodeLabels(value.mermaid.trim());
   if (
-    value.screens.length === 0 ||
     flowchart.length > 60_000 ||
     !/^flowchart\s+(?:TD|LR)\b/i.test(flowchart) ||
     !/^\s*subgraph\s+/im.test(flowchart) ||
     /^\s*(?:click\b|%%\s*\{init)/im.test(flowchart)
   ) {
-    throw new Error("OpenRouter returned an invalid Mermaid flowchart or an empty screen list.");
+    throw new Error("OpenRouter returned an invalid Mermaid flowchart.");
   }
-  return { ...value, mermaid: flowchart };
+  return { mermaid: flowchart };
 }
 
 export function detectUserFlowLanguage(

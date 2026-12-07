@@ -99,22 +99,16 @@ test("language follows diagram labels and falls back to the interface language",
   assert.equal(detectUserFlowLanguage(unnamedContext, "ru"), "ru");
   assert.match(buildBpmnUserFlowLanguageInstruction("en"), /ENGLISH ONLY/);
   assert.match(buildBpmnUserFlowLanguageInstruction("ru"), /ТОЛЬКО РУССКИЙ/);
-  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /screen names must be 2–4 words/);
-  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /one short line per screen/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /gateway branches with their conditions/);
+  assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /screenRegistry|\bscreens?\b/i);
 });
 
-test("User Flow response validates Mermaid grouping and screen details", () => {
+test("User Flow response validates and returns only a grouped Mermaid flowchart", () => {
   const valid = {
     mermaid: `flowchart TD
   subgraph role_support["Support agent"]
-    screen_review["Review request"]
+    action_review["Review request"]
   end`,
-    screens: [{
-      name: "Review request",
-      role: "Support agent",
-      elements: ["Request details"],
-      transitions: ["Approve → Confirmation screen"],
-    }],
   };
   assert.deepEqual(GenerateUserFlowResponse.parse(valid), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(valid)), valid);
@@ -122,21 +116,25 @@ test("User Flow response validates Mermaid grouping and screen details", () => {
   assert.deepEqual(parseBpmnUserFlowResponse(`Here is the result:\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
   assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
-    mermaid: `${valid.mermaid}\n  click screen_review "https://example.com"`,
+    mermaid: `${valid.mermaid}\n  click action_review "https://example.com"`,
   })), /invalid Mermaid flowchart/);
   assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: "sequenceDiagram\n  A->>B: Click",
   })), /invalid Mermaid flowchart/);
-  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ ...valid, screens: [] })), /empty screen list/);
   const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `flowchart TD
   subgraph role_support["Support (agent)"]
-    screen_review["Review [request] {now}"]
+    action_review["Review [request] {now}"]
   end`,
   }));
   assert.match(sanitized.mermaid, /Support agent/);
   assert.match(sanitized.mermaid, /Review request now/);
+  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({
+    ...valid,
+    screens: [{ name: "ignored legacy data" }],
+  })), valid);
+  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ screens: [] })), /string mermaid field/);
   assert.throws(() => parseBpmnUserFlowResponse("```json\n{not json}\n```"), /invalid JSON/);
 });

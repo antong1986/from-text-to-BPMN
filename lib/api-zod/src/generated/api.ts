@@ -310,21 +310,8 @@ export const GenerateUserFlowBody = zod.object({
 
 
 
-
-
-
-
-
-
-
 export const GenerateUserFlowResponse = zod.object({
-  "mermaid": zod.string().min(1),
-  "screens": zod.array(zod.object({
-  "name": zod.string().min(1),
-  "role": zod.string().min(1),
-  "elements": zod.array(zod.string().min(1)).min(1),
-  "transitions": zod.array(zod.string().min(1)).min(1)
-})).min(1)
+  "mermaid": zod.string().min(1)
 })
 
 

@@ -17,24 +17,12 @@ type Props = {
 };
 
 function buildMarkdown(data: BpmnUserFlowResponse, copy: StudioCopy): string {
-  const screens = data.screens.map((screen) => [
-    `### ${screen.name}`,
-    `- **${copy.userFlowRole}:** ${screen.role}`,
-    `- **${copy.userFlowElements}:** ${screen.elements.join('; ')}`,
-    `- **${copy.userFlowTransitions}:** ${screen.transitions.join('; ')}`,
-  ].join('\n')).join('\n\n');
   return [
     `# ${copy.userFlowTitle}`,
-    '',
-    `## ${copy.userFlowDiagram}`,
     '',
     '```mermaid',
     data.mermaid.replace(/```/g, `\`\`${String.fromCharCode(0x200b)}\``),
     '```',
-    '',
-    `## ${copy.userFlowScreens}`,
-    '',
-    screens,
     '',
   ].join('\n');
 }
@@ -185,29 +173,6 @@ export default function UserFlowDialog({
                       />
                     </div>
                   )}
-                </section>
-                <section className="user-flow-section" aria-labelledby="user-flow-screens-heading">
-                  <h3 id="user-flow-screens-heading">{copy.userFlowScreens}</h3>
-                  <div className="user-flow-screen-list">
-                    {data.screens.map((screen, index) => (
-                      <article className="user-flow-screen" key={`${screen.role}-${screen.name}-${index}`}>
-                        <div className="user-flow-screen-heading">
-                          <h4>{screen.name}</h4>
-                          <span className="user-flow-role">{copy.userFlowRole}: {screen.role}</span>
-                        </div>
-                        <div className="user-flow-screen-columns">
-                          <div>
-                            <h5>{copy.userFlowElements}</h5>
-                            <ul>{screen.elements.map((element, elementIndex) => <li key={`${element}-${elementIndex}`}>{element}</li>)}</ul>
-                          </div>
-                          <div>
-                            <h5>{copy.userFlowTransitions}</h5>
-                            <ul>{screen.transitions.map((transition, transitionIndex) => <li key={`${transition}-${transitionIndex}`}>{transition}</li>)}</ul>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
                 </section>
               </>
             )}

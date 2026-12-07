@@ -104,10 +104,6 @@ export interface StudioCopy {
   userFlowTitle: string;
   userFlowDescription: string;
   userFlowDiagram: string;
-  userFlowScreens: string;
-  userFlowRole: string;
-  userFlowElements: string;
-  userFlowTransitions: string;
   userFlowCopyCode: string;
   userFlowDownloadSvg: string;
   userFlowDownloadMarkdown: string;
@@ -252,18 +248,14 @@ const english: StudioCopy = {
   userFlowGenerate: 'Generate User Flow',
   userFlowGenerating: 'Generating User Flow…',
   userFlowTitle: 'User Flow for UI/UX Design',
-  userFlowDescription: 'Screens, actions, and transitions derived from the current BPMN diagram.',
+  userFlowDescription: 'User actions, states, and transitions derived from the current BPMN diagram.',
   userFlowDiagram: 'User flow diagram',
-  userFlowScreens: 'Screen registry',
-  userFlowRole: 'Role',
-  userFlowElements: 'Key interface elements',
-  userFlowTransitions: 'Transitions',
   userFlowCopyCode: 'Copy Mermaid code',
   userFlowDownloadSvg: 'Download SVG',
   userFlowDownloadMarkdown: 'Download Markdown (.md)',
   userFlowCopied: 'Mermaid code copied.',
   userFlowGenerationError: 'Could not generate the User Flow. Check the diagram and try again.',
-  userFlowRenderError: 'The Mermaid diagram could not be rendered. You can still copy its code or download the screen registry.',
+  userFlowRenderError: 'The Mermaid diagram could not be rendered. You can still copy its code or download it as SVG or Markdown.',
   close: 'Close',
   tasks: 'Tasks',
   gateways: 'Gateways',
@@ -402,18 +394,14 @@ const russian: StudioCopy = {
   userFlowGenerate: 'Сгенерировать User Flow',
   userFlowGenerating: 'Генерирую User Flow…',
   userFlowTitle: 'User Flow для UI/UX-дизайнера',
-  userFlowDescription: 'Экраны, действия и переходы по текущей BPMN-диаграмме.',
+  userFlowDescription: 'Сценарий действий, состояний и переходов на основе текущей BPMN-диаграммы.',
   userFlowDiagram: 'Диаграмма User Flow',
-  userFlowScreens: 'Реестр экранов',
-  userFlowRole: 'Роль',
-  userFlowElements: 'Ключевые элементы интерфейса',
-  userFlowTransitions: 'Переходы',
   userFlowCopyCode: 'Копировать Mermaid-код',
   userFlowDownloadSvg: 'Скачать SVG',
   userFlowDownloadMarkdown: 'Скачать Markdown (.md)',
   userFlowCopied: 'Mermaid-код скопирован.',
   userFlowGenerationError: 'Не удалось сгенерировать User Flow. Проверьте диаграмму и повторите попытку.',
-  userFlowRenderError: 'Не удалось отобразить Mermaid-диаграмму. Код и реестр экранов доступны для экспорта.',
+  userFlowRenderError: 'Не удалось отобразить Mermaid-диаграмму. Её код можно скопировать или скачать в формате SVG или Markdown.',
   close: 'Закрыть',
   tasks: 'Задачи',
   gateways: 'Шлюзы',

@@ -62,7 +62,6 @@ export * from './bpmnSqlSchemaResponse';
 export * from './bpmnUserFlowInput';
 export * from './bpmnUserFlowInputLanguage';
 export * from './bpmnUserFlowResponse';
-export * from './bpmnUserFlowScreen';
 export * from './bpmnXmlGenerateInput';
 export * from './bpmnXmlGenerateResponse';
 export * from './documentUploadInput';

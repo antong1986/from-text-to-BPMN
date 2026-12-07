@@ -464,28 +464,9 @@ export interface BpmnUserFlowInput {
   language: BpmnUserFlowInputLanguage;
 }
 
-export interface BpmnUserFlowScreen {
-  /** @minLength 1 */
-  name: string;
-  /** @minLength 1 */
-  role: string;
-  /**
-     * @minItems 1
-     * @items.minLength 1
-     */
-  elements: string[];
-  /**
-     * @minItems 1
-     * @items.minLength 1
-     */
-  transitions: string[];
-}
-
 export interface BpmnUserFlowResponse {
   /** @minLength 1 */
   mermaid: string;
-  /** @minItems 1 */
-  screens: BpmnUserFlowScreen[];
 }
 
 export type BpmnSqlSchemaInputLanguage = typeof BpmnSqlSchemaInputLanguage[keyof typeof BpmnSqlSchemaInputLanguage];

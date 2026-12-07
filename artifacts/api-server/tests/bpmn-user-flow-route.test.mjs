@@ -158,7 +158,7 @@ test("User Flow endpoint rejects diagrams without user tasks without spending a 
   });
 });
 
-test("User Flow endpoint reserves one shared free credit and returns validated UI details", async () => {
+test("User Flow endpoint reserves one shared free credit and returns only the Mermaid flow", async () => {
   queries.length = 0;
   const user = {
     id: 42,
@@ -190,14 +190,8 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
           content: `\`\`\`json\n${JSON.stringify({
             mermaid: `flowchart TD
   subgraph role_customer["Клиент"]
-    screen_confirm["Подтверждение заявки"]
+    action_confirm["Подтвердить заявку"]
   end`,
-            screens: [{
-              name: "Подтверждение заявки",
-              role: "Клиент",
-              elements: ["Номер заявки"],
-              transitions: ["Подтвердить → Экран результата"],
-            }],
           })}\n\`\`\``,
         },
       }],
@@ -216,7 +210,7 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
       });
       assert.equal(response.status, 200);
       const result = await response.json();
-      assert.equal(result.screens[0].role, "Клиент");
+      assert.deepEqual(Object.keys(result), ["mermaid"]);
       assert.match(result.mermaid, /^flowchart TD/);
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);

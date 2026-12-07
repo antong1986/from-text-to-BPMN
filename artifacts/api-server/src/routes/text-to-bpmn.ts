@@ -824,13 +824,6 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
     res.status(502).json({ error: reason });
     return;
   }
-  const allowedRoles = new Set(context.processes.flatMap((process) => process.roles.map((role) => role.name)));
-  if (output.data.screens.some((screen) => !allowedRoles.has(screen.role))) {
-    const reason = "OpenRouter response contains a screen role that is not assigned to a BPMN User Task.";
-    req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter included an unknown User Flow role");
-    res.status(502).json({ error: reason });
-    return;
-  }
   res.json(output.data);
 });
 

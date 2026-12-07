@@ -5,11 +5,8 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { BpmnUserFlowScreen } from './bpmnUserFlowScreen';
 
 export interface BpmnUserFlowResponse {
   /** @minLength 1 */
   mermaid: string;
-  /** @minItems 1 */
-  screens: BpmnUserFlowScreen[];
 }

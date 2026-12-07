@@ -373,7 +373,7 @@ paths:
               $ref: "#/components/schemas/BpmnUserFlowInput"
       responses:
         "200":
-          description: Generated Mermaid flow and screen registry
+          description: Generated Mermaid user flow
           content:
             application/json:
               schema:
@@ -1084,40 +1084,13 @@ components:
           enum: [en, ru]
           description: Interface language used when diagram labels are inconclusive.
       required: [xml, language]
-    BpmnUserFlowScreen:
-      type: object
-      properties:
-        name:
-          type: string
-          minLength: 1
-        role:
-          type: string
-          minLength: 1
-        elements:
-          type: array
-          minItems: 1
-          items:
-            type: string
-            minLength: 1
-        transitions:
-          type: array
-          minItems: 1
-          items:
-            type: string
-            minLength: 1
-      required: [name, role, elements, transitions]
     BpmnUserFlowResponse:
       type: object
       properties:
         mermaid:
           type: string
           minLength: 1
-        screens:
-          type: array
-          minItems: 1
-          items:
-            $ref: "#/components/schemas/BpmnUserFlowScreen"
-      required: [mermaid, screens]
+      required: [mermaid]
     BpmnSqlSchemaInput:
       type: object
       properties:
