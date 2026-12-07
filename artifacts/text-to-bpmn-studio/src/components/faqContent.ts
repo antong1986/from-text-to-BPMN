@@ -46,7 +46,11 @@ export const faqContent: Record<Language, {
           },
           {
             question: 'Where can I generate project documents?',
-            answer: 'Open "Generate specification" in the top panel to download Markdown or Word, create a User Flow, or generate a Database Schema from your diagram.',
+            answer: 'Open "Generate specification" in the top panel to download Markdown (.md) or Word (.docx), create a User Flow, or generate a Database Schema from your diagram.',
+          },
+          {
+            question: 'How do I use a User Flow in Figma?',
+            answer: 'Choose "Generate User Flow" from "Generate specification". Your BPMN diagram needs at least one human-facing User Task. The flow runs top to bottom; gateways appear as diamonds, and every outgoing branch is labeled Yes/No or with its BPMN condition. Click "Copy Mermaid code" and paste it into the Mermaid to Figma plugin for editable blocks and connectors, or download a Figma-compatible SVG or Markdown file.',
           },
         ],
       },
@@ -106,7 +110,11 @@ export const faqContent: Record<Language, {
           },
           {
             question: `Где сформировать документацию по проекту?`,
-            answer: `Откройте меню «${ruUi.specGenerate}» в верхней панели: там можно скачать ТЗ в форматах Markdown или Word, сформировать User Flow или схему БД.`,
+            answer: `Откройте меню «${ruUi.specGenerate}» в верхней панели: там можно скачать ТЗ в форматах Markdown (.md) или Word (.docx), сформировать User Flow или схему БД.`,
+          },
+          {
+            question: 'Как перенести User Flow в Figma?',
+            answer: `Выберите «${ruUi.userFlowGenerate}» в меню «${ruUi.specGenerate}». В BPMN-схеме должна быть хотя бы одна пользовательская задача. User Flow строится сверху вниз: шлюзы отображаются ромбами, а каждая исходящая ветка подписывается «Да»/«Нет» или условием из BPMN. Нажмите «${ruUi.userFlowCopyCode}» и вставьте код в плагин Mermaid to Figma, чтобы получить редактируемые блоки и стрелки, или скачайте SVG для Figma либо Markdown.`,
           },
         ],
       },
