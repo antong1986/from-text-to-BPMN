@@ -169,8 +169,14 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
   };
   const previousKey = process.env.OPENROUTER_API_KEY;
   const previousFetch = globalThis.fetch;
+  const previousTimeout = AbortSignal.timeout;
+  const timeoutValues = [];
   let providerRequest;
   process.env.OPENROUTER_API_KEY = "synthetic-user-flow-key";
+  AbortSignal.timeout = (ms) => {
+    timeoutValues.push(ms);
+    return new AbortController().signal;
+  };
   globalThis.fetch = async (input, init) => {
     if (!String(input).startsWith("https://openrouter.ai/")) {
       return previousFetch(input, init);
@@ -214,7 +220,9 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
       assert.match(result.mermaid, /^flowchart TD/);
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);
-      assert.equal(providerRequest.model, "google/gemini-3.8-flash");
+      assert.equal(providerRequest.model, "openai/gpt-4o-mini");
+      assert.equal(providerRequest.max_tokens, 2500);
+      assert.ok(timeoutValues.includes(120_000));
       assert.match(providerRequest.messages[0].content, /ТОЛЬКО РУССКИЙ/);
       assert.match(providerRequest.messages[0].content, /Never put literal parentheses/);
       const compactContext = JSON.parse(providerRequest.messages[1].content);
@@ -225,6 +233,7 @@ test("User Flow endpoint reserves one shared free credit and returns validated U
     });
   } finally {
     globalThis.fetch = previousFetch;
+    AbortSignal.timeout = previousTimeout;
     if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = previousKey;
   }
@@ -241,6 +250,7 @@ test("User Flow endpoint returns OpenRouter HTTP status details and logs the cau
   };
   const previousKey = process.env.OPENROUTER_API_KEY;
   const previousFetch = globalThis.fetch;
+  const previousTimeout = AbortSignal.timeout;
   const logEntries = [];
   process.env.OPENROUTER_API_KEY = "synthetic-user-flow-key";
   globalThis.fetch = async (input, init) => {
@@ -265,6 +275,7 @@ test("User Flow endpoint returns OpenRouter HTTP status details and logs the cau
     });
   } finally {
     globalThis.fetch = previousFetch;
+    AbortSignal.timeout = previousTimeout;
     if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = previousKey;
   }

@@ -199,7 +199,8 @@ Requirements:
 - Create screens only for human-facing BPMN User Tasks (including Manual Tasks). Never create screens for Service Tasks, Script Tasks, Send Tasks, or other automated background work.
 - Include only human roles represented by BPMN lanes or pools that contain User Tasks. Group Mermaid nodes under a separate subgraph for each such role.
 - Preserve role names exactly as supplied in the BPMN context; do not invent additional roles.
-- Translate each user task into a screen state, its key fields or controls, and user actions. Format each transition as Screen → Action/Button → Branch condition → Next screen.
+- Use concise output with no filler: screen names must be 2–4 words; put the key fields and controls in one short line per screen; keep transitions brief.
+- Translate each user task into a screen state and user actions. Format each transition as Screen → Action/Button → Branch condition → Next screen.
 - Preserve sequence, branching conditions, and the meaning of the BPMN. Automated steps may be omitted from the visible screens, but do not invent user actions or screens for them.
 - The input is compact JSON, not XML. In it, p is a process name, pool is an optional participant name, r is the role-name list, n contains [node id, type, label, role index?], and e contains [source id, target id, optional branch condition]. Node types are U for human task, A for automated task, G for gateway, and E for event.
 - Use Mermaid flowchart TD or LR syntax only. Write every subgraph or node declaration on its own line with the exact safe form id["Visible text"]. Put edges on separate lines. Never put literal parentheses (), square brackets [], braces {}, or double quotes inside subgraph or node text; rephrase those characters as words or punctuation.

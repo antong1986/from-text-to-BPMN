@@ -5,6 +5,7 @@ import {
   GenerateUserFlowResponse,
 } from "../../../lib/api-zod/src/generated/api.ts";
 import {
+  BPMN_USER_FLOW_SYSTEM_PROMPT,
   buildBpmnUserFlowLanguageInstruction,
   buildCompactBpmnUserFlowPrompt,
   detectUserFlowLanguage,
@@ -98,6 +99,8 @@ test("language follows diagram labels and falls back to the interface language",
   assert.equal(detectUserFlowLanguage(unnamedContext, "ru"), "ru");
   assert.match(buildBpmnUserFlowLanguageInstruction("en"), /ENGLISH ONLY/);
   assert.match(buildBpmnUserFlowLanguageInstruction("ru"), /ТОЛЬКО РУССКИЙ/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /screen names must be 2–4 words/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /one short line per screen/);
 });
 
 test("User Flow response validates Mermaid grouping and screen details", () => {

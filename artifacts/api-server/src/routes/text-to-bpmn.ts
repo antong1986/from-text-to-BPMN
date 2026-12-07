@@ -64,9 +64,9 @@ const DEFAULT_AI_MODEL_NAME = "gemini-3.6-flash";
 const MAX_TOKENS = 16384;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const USER_FLOW_MODEL = "google/gemini-3.8-flash";
-const USER_FLOW_TOTAL_TIMEOUT_MS = 10_000;
-const USER_FLOW_ATTEMPT_TIMEOUT_MS = 8_000;
+const USER_FLOW_MODEL = "openai/gpt-4o-mini";
+const USER_FLOW_TOTAL_TIMEOUT_MS = 120_000;
+const USER_FLOW_ATTEMPT_TIMEOUT_MS = 120_000;
 
 type ChatMessage = { role: "system" | "user"; content: string };
 type ModelResult =
@@ -739,7 +739,7 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
       body: JSON.stringify({
         model,
         temperature: 0.1,
-        max_tokens: 8192,
+        max_tokens: 2500,
         messages: [
           {
             role: "system",
