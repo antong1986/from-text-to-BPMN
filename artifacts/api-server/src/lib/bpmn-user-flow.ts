@@ -194,7 +194,7 @@ export function buildCompactBpmnUserFlowPrompt(
 
 export const BPMN_USER_FLOW_SYSTEM_PROMPT = `You are a UI/UX analyst translating BPMN business processes into user-facing flows.
 Return only valid JSON, with no Markdown fences or commentary, matching this shape:
-{"mermaid":"flowchart TD\\n  subgraph role_1[\\"Role\\"]\\n    action_1[\\"Approve request\\"]\\n  end\\n  action_1 --> action_2"}
+{"mermaid":"flowchart TD\\n  subgraph role_1[\\"Role\\"]\\n    action_1[\\"Review request\\"]\\n  end\\n  decision_1{\\"Funds available?\\"}\\n  action_1 --> decision_1\\n  decision_1 -->|Yes| action_2[\\"Continue process\\"]\\n  decision_1 -->|No| denied[\\"End: insufficient funds\\"]"}
 Requirements:
 - Generate only a process flow diagram; do not produce UI layouts, wireframes, or control specifications.
 - Group human actions under the BPMN roles supplied in lanes or pools. Do not invent roles.
@@ -202,7 +202,14 @@ Requirements:
 - Use concise output with no filler. Represent BPMN tasks as short action steps, gateway branches with their conditions, and sequence flows as transitions.
 - Preserve sequence, branching conditions, and the meaning of the BPMN. Include automated steps when needed to preserve the process logic; do not invent actions.
 - The input is compact JSON, not XML. In it, p is a process name, pool is an optional participant name, r is the role-name list, n contains [node id, type, label, role index?], and e contains [source id, target id, optional branch condition]. Node types are U for human task, A for automated task, G for gateway, and E for event.
-- Use Mermaid flowchart TD or LR syntax only. Write every subgraph or node declaration on its own line with the exact safe form id["Visible text"]. Put edges on separate lines. Never put literal parentheses (), square brackets [], braces {}, or double quotes inside subgraph or node text; rephrase those characters as words or punctuation.
+- Begin with exactly flowchart TD and keep the process direction from top to bottom. Never use LR.
+- Write each subgraph and node declaration on its own line, and each edge on its own line.
+- Render every gateway or other question/condition as a diamond using exactly id{"Question or condition?"}. Never use a rectangle for a decision.
+- Render every ordinary action or interface step as a rectangle using exactly id["Action text"].
+- Every outgoing edge from a diamond MUST have a short, visible branch label. Use the BPMN sequence-flow condition when supplied; otherwise use localized Yes/No or Да/Нет labels that match the condition. Example: decision_1 -->|Yes| action_1 and decision_1 -->|No| denied_1.
+- Use only the one-way arrow -->. Never use <--> or ---, or any other arrow/connector style.
+- Do not draw edges back to earlier steps unless the BPMN explicitly contains a loop or waiting cycle. Rejected, declined, and insufficient-resource branches must end in a terminal result instead of returning to the decision.
+- Use a distinct, simple node id for every node; quote every visible node and subgraph label. Keep Mermaid syntax characters such as parentheses, square brackets, braces, and double quotes out of visible text; rephrase them.
 - Use simple unique node ids, quote all visible node and subgraph labels, and do not include HTML, click directives, Mermaid init directives, or external links.
 - Do not include pools or lanes without human tasks. If no human-facing task exists, return a minimal flowchart.
 - Return every Mermaid label, role, action, and branch condition in the requested language.`;
@@ -253,6 +260,27 @@ function sanitizeMermaidNodeLabels(flowchart: string): string {
   }).join("\n");
 }
 
+function hasInvalidUserFlowEdges(flowchart: string): boolean {
+  const lines = flowchart.split(/\r?\n/);
+  const diamondIds = new Set(
+    lines.flatMap((line) => {
+      const match = /^\s*([\w-]+)\s*\{\s*"[^"\n]*"\s*\}\s*$/.exec(line);
+      return match ? [match[1]] : [];
+    }),
+  );
+
+  for (const line of lines) {
+    const structuralLine = line
+      .replace(/\[\s*"[^"]*"\s*\]/g, "")
+      .replace(/\{\s*"[^"]*"\s*\}/g, "")
+      .replace(/\|[^|]*\|/g, "");
+    if (/(?:<-->|<--|---|==>|-\.\->|<-\.-)/.test(structuralLine)) return true;
+    const edge = /^\s*([\w-]+)\s+-->\s*(?:\|([^|\n]+)\|\s*)?([\w-]+)/.exec(line);
+    if (edge && diamondIds.has(edge[1]) && !edge[2]?.trim()) return true;
+  }
+  return false;
+}
+
 export function parseBpmnUserFlowResponse(content: string): unknown {
   const normalized = extractJsonObject(content);
   if (!normalized) throw new Error("OpenRouter response did not contain a complete JSON object.");
@@ -274,11 +302,12 @@ export function parseBpmnUserFlowResponse(content: string): unknown {
   const flowchart = sanitizeMermaidNodeLabels(value.mermaid.trim());
   if (
     flowchart.length > 60_000 ||
-    !/^flowchart\s+(?:TD|LR)\b/i.test(flowchart) ||
+    !/^flowchart\s+TD\b/i.test(flowchart) ||
     !/^\s*subgraph\s+/im.test(flowchart) ||
-    /^\s*(?:click\b|%%\s*\{init)/im.test(flowchart)
+    /^\s*(?:click\b|%%\s*\{init)/im.test(flowchart) ||
+    hasInvalidUserFlowEdges(flowchart)
   ) {
-    throw new Error("OpenRouter returned an invalid Mermaid flowchart.");
+    throw new Error("OpenRouter returned an invalid Mermaid flowchart; use top-down layout and labeled one-way diamond branches.");
   }
   return { mermaid: flowchart };
 }

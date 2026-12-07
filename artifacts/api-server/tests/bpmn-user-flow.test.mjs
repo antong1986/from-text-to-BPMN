@@ -100,6 +100,11 @@ test("language follows diagram labels and falls back to the interface language",
   assert.match(buildBpmnUserFlowLanguageInstruction("en"), /ENGLISH ONLY/);
   assert.match(buildBpmnUserFlowLanguageInstruction("ru"), /ТОЛЬКО РУССКИЙ/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /gateway branches with their conditions/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /exactly flowchart TD/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /exactly id\{"Question or condition\?"\}/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Every outgoing edge from a diamond MUST have a short, visible branch label/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Use only the one-way arrow -->/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /must end in a terminal result/);
   assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /screenRegistry|\bscreens?\b/i);
 });
 
@@ -122,6 +127,26 @@ test("User Flow response validates and returns only a grouped Mermaid flowchart"
     ...valid,
     mermaid: "sequenceDiagram\n  A->>B: Click",
   })), /invalid Mermaid flowchart/);
+  const validDecision = {
+    mermaid: `flowchart TD
+  subgraph role_support["Support agent"]
+    action_review["Review request"]
+  end
+  decision_funds{"Funds available?"}
+  decision_funds -->|Yes| action_approve["Approve request"]
+  decision_funds -->|No| end_declined["End: insufficient funds"]`,
+  };
+  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(validDecision)), validDecision);
+  for (const invalidMermaid of [
+    valid.mermaid.replace("flowchart TD", "flowchart LR"),
+    `${validDecision.mermaid}\n  decision_funds --> action_approve`,
+    `${validDecision.mermaid}\n  action_review <--> action_approve`,
+    `${validDecision.mermaid}\n  action_review --- action_approve`,
+  ]) {
+    assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
+      mermaid: invalidMermaid,
+    })), /invalid Mermaid flowchart/);
+  }
   const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `flowchart TD

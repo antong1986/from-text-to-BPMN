@@ -218,7 +218,7 @@ test("User Flow endpoint reserves one shared free credit and returns only the Me
       assert.equal(providerRequest.max_tokens, 2500);
       assert.ok(timeoutValues.includes(120_000));
       assert.match(providerRequest.messages[0].content, /ТОЛЬКО РУССКИЙ/);
-      assert.match(providerRequest.messages[0].content, /Never put literal parentheses/);
+      assert.match(providerRequest.messages[0].content, /Every outgoing edge from a diamond MUST have a short, visible branch label/);
       const compactContext = JSON.parse(providerRequest.messages[1].content);
       assert.equal(Object.hasOwn(compactContext, "xml"), false);
       assert.deepEqual(compactContext.p[0].r, ["Клиент"]);
