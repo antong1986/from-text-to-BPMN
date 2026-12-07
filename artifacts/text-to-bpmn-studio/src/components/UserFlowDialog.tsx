@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Clipboard, Download, LoaderCircle, X } from 'lucide-react';
+import { Check, Clipboard, Download, Info, LoaderCircle, X } from 'lucide-react';
 import type { BpmnUserFlowResponse } from '@workspace/api-client-react';
 import type { Language, StudioCopy } from '../i18n';
 import { downloadFile } from '../utils/downloadFile';
@@ -260,6 +260,12 @@ export default function UserFlowDialog({
               <Download size={14} aria-hidden="true" />{copy.userFlowDownloadMarkdown}
             </button>
           </div>
+          {data?.mermaid && (
+            <aside className="user-flow-figma-tip" role="note" data-testid="user-flow-figma-tip">
+              <Info size={15} aria-hidden="true" />
+              <span>{copy.userFlowFigmaTip}</span>
+            </aside>
+          )}
 
           <div className="user-flow-body">
             {loading && (

@@ -9,6 +9,8 @@
 .user-flow-actions button { display:inline-flex; align-items:center; gap:6px; border:1px solid #d9e0dd; border-radius:8px; padding:7px 10px; background:#fff; color:#53635f; font-size:10px; font-weight:550; }
 .user-flow-actions button:hover:not(:disabled) { border-color:#a9beb3; background:#f3f8f4; }
 .user-flow-actions button:disabled { cursor:not-allowed; opacity:.48; }
+.user-flow-figma-tip { display:flex; flex:none; align-items:flex-start; gap:8px; padding:9px 18px; border-bottom:1px solid #e7ece8; background:#f4f6f4; color:#6e7c76; font-size:11px; line-height:1.55; }
+.user-flow-figma-tip svg { flex:none; margin-top:1px; color:#83918b; }
 .user-flow-body { min-height:0; padding:16px 18px 20px; overflow:auto; overscroll-behavior:contain; }
 .user-flow-loading { display:flex; min-height:180px; align-items:center; justify-content:center; gap:10px; color:#63756d; font-size:13px; }
 .user-flow-loader { animation:user-flow-spin 1s linear infinite; }
@@ -25,6 +27,7 @@
   .user-flow-header { padding:14px 14px 11px; }
   .user-flow-actions { padding:9px 12px; }
   .user-flow-actions button { padding:7px 8px; font-size:9px; }
+  .user-flow-figma-tip { padding:9px 12px; font-size:10px; }
   .user-flow-body { padding:12px; }
   .user-flow-chart-scroll { max-height:min(72dvh,680px); padding:10px; }
 }

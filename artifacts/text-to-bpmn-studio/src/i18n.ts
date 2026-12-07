@@ -108,6 +108,7 @@ export interface StudioCopy {
   userFlowDownloadSvg: string;
   userFlowDownloadMarkdown: string;
   userFlowCopied: string;
+  userFlowFigmaTip: string;
   userFlowGenerationError: string;
   userFlowRenderError: string;
   close: string;
@@ -254,6 +255,7 @@ const english: StudioCopy = {
   userFlowDownloadSvg: 'Download SVG',
   userFlowDownloadMarkdown: 'Download Markdown (.md)',
   userFlowCopied: 'Mermaid code copied.',
+  userFlowFigmaTip: 'Figma tip: Click "Copy Mermaid code" and paste it into the Mermaid to Figma plugin (or FigJam) to get native editable blocks and connectors.',
   userFlowGenerationError: 'Could not generate the User Flow. Check the diagram and try again.',
   userFlowRenderError: 'The Mermaid diagram could not be rendered. You can still copy its code or download it as SVG or Markdown.',
   close: 'Close',
@@ -400,6 +402,7 @@ const russian: StudioCopy = {
   userFlowDownloadSvg: 'Скачать SVG',
   userFlowDownloadMarkdown: 'Скачать Markdown (.md)',
   userFlowCopied: 'Mermaid-код скопирован.',
+  userFlowFigmaTip: 'Совет для Figma: нажмите «Копировать код» и вставьте его в плагин Mermaid to Figma (или FigJam) — схема автоматически превратится в редактируемые блоки и стрелки.',
   userFlowGenerationError: 'Не удалось сгенерировать User Flow. Проверьте диаграмму и повторите попытку.',
   userFlowRenderError: 'Не удалось отобразить Mermaid-диаграмму. Её код можно скопировать или скачать в формате SVG или Markdown.',
   close: 'Закрыть',
