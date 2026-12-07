@@ -11,6 +11,7 @@ import {
   detectUserFlowLanguage,
   parseBpmnUserFlowContext,
   parseBpmnUserFlowResponse,
+  sanitizeBpmnUserFlowMermaid,
 } from "../src/lib/bpmn-user-flow.ts";
 
 const collaborationXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -173,17 +174,37 @@ test("User Flow response validates and returns only a grouped Mermaid flowchart"
   const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `flowchart TD
-  subgraph role_support["Support (agent)"]
-    action_review["Review [request] {now}"]
+  subgraph role_support[Support (agent)]
+    action_review[Review [request] {now}]
     action_review --> action_done["Done"]
   end`,
   }));
-  assert.match(sanitized.mermaid, /Support agent/);
-  assert.match(sanitized.mermaid, /Review request now/);
+  assert.match(sanitized.mermaid, /role_support\["Support \(agent\)"\]/);
+  assert.match(sanitized.mermaid, /action_review\["Review \[request\] \{now\}"\]/);
   assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     screens: [{ name: "ignored legacy data" }],
   })), valid);
   assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ screens: [] })), /string mermaid field/);
   assert.throws(() => parseBpmnUserFlowResponse("```json\n{not json}\n```"), /invalid JSON/);
+});
+
+test("backend sanitization quotes node labels and normalizes subgraphs, arrows, and Mermaid shapes", () => {
+  const sanitized = sanitizeBpmnUserFlowMermaid(`\`\`\`mermaid
+graph LR;
+subgraph Клиент;
+  start(["Открыть форму "оплаты""]) --> input[[Ввести сумму и реквизиты]];
+  input --> check_balance{{Средств достаточно?}};
+  check_balance --> |Да| success(Подтвердить платеж);
+  check_balance --> |Нет| failed[Показать ошибку: недостаточно средств];
+end;
+\`\`\``);
+
+  assert.equal(sanitized, `flowchart TD
+subgraph role_1["Клиент"]
+  start(["Открыть форму 'оплаты'"]) --> input[["Ввести сумму и реквизиты"]]
+  input --> check_balance{{"Средств достаточно?"}}
+  check_balance -->|Да| success("Подтвердить платеж")
+  check_balance -->|Нет| failed["Показать ошибку: недостаточно средств"]
+end`);
 });

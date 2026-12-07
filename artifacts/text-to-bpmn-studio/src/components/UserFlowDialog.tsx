@@ -4,6 +4,7 @@ import { Check, Clipboard, Download, Info, LoaderCircle, X } from 'lucide-react'
 import type { BpmnUserFlowResponse } from '@workspace/api-client-react';
 import type { Language, StudioCopy } from '../i18n';
 import { downloadFile } from '../utils/downloadFile';
+import { sanitizeUserFlowMermaid } from '../utils/userFlowMermaid';
 import './UserFlowDialog.css';
 
 type Props = {
@@ -113,12 +114,12 @@ function serializeFigmaCompatibleSvg(source: SVGSVGElement): string {
   return new XMLSerializer().serializeToString(exported);
 }
 
-function buildMarkdown(data: BpmnUserFlowResponse, copy: StudioCopy): string {
+function buildMarkdown(mermaid: string, copy: StudioCopy): string {
   return [
     `# ${copy.userFlowTitle}`,
     '',
     '```mermaid',
-    data.mermaid.replace(/```/g, `\`\`${String.fromCharCode(0x200b)}\``),
+    mermaid.replace(/```/g, `\`\`${String.fromCharCode(0x200b)}\``),
     '```',
     '',
   ].join('\n');
@@ -138,9 +139,10 @@ export default function UserFlowDialog({
   const [svg, setSvg] = useState('');
   const [renderError, setRenderError] = useState(false);
   const [copied, setCopied] = useState(false);
+  const safeMermaid = data?.mermaid ? sanitizeUserFlowMermaid(data.mermaid) : '';
 
   useEffect(() => {
-    if (!open || !data?.mermaid) {
+    if (!open || !safeMermaid) {
       setSvg('');
       setRenderError(false);
       return;
@@ -175,27 +177,28 @@ export default function UserFlowDialog({
             fontFamily: 'Inter, Arial, sans-serif',
           },
         });
-        return mermaid.render(`user-flow-${chartId}`, data.mermaid);
+        return mermaid.render(`user-flow-${chartId}`, safeMermaid);
       })
       .then(({ svg: rendered }) => {
         if (!cancelled) setSvg(rendered);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        console.error('Could not render the generated User Flow Mermaid diagram.', error);
         if (!cancelled) setRenderError(true);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [chartId, data?.mermaid, open]);
+  }, [chartId, safeMermaid, open]);
 
   const copyCode = async () => {
-    if (!data?.mermaid) return;
+    if (!safeMermaid) return;
     try {
-      await navigator.clipboard.writeText(data.mermaid);
+      await navigator.clipboard.writeText(safeMermaid);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = data.mermaid;
+      textarea.value = safeMermaid;
       document.body.appendChild(textarea);
       textarea.select();
       document.execCommand('copy');
@@ -218,7 +221,7 @@ export default function UserFlowDialog({
   const downloadMarkdown = () => {
     if (!data) return;
     downloadFile(
-      buildMarkdown(data, copy),
+      buildMarkdown(safeMermaid, copy),
       'text/markdown;charset=UTF-8',
       'user-flow.md',
     );
@@ -280,7 +283,10 @@ export default function UserFlowDialog({
                 <section className="user-flow-section" aria-labelledby="user-flow-diagram-heading">
                   <h3 id="user-flow-diagram-heading">{copy.userFlowDiagram}</h3>
                   {renderError ? (
-                    <div className="user-flow-render-error" role="alert">{copy.userFlowRenderError}</div>
+                    <div className="user-flow-render-error" role="alert" data-testid="status-user-flow-render-error">
+                      <p>{copy.userFlowRenderError}</p>
+                      <pre data-testid="code-user-flow-render-fallback"><code>{safeMermaid}</code></pre>
+                    </div>
                   ) : (
                     <div className="user-flow-chart-scroll">
                       <div

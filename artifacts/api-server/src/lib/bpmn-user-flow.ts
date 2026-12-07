@@ -248,30 +248,136 @@ function extractJsonObject(content: string): string | null {
   return null;
 }
 
-function sanitizeMermaidNodeLabels(flowchart: string): string {
-  return flowchart.replace(/(\b[\w-]+\s*\[")([^"\n]*)("\])/g, (_match, prefix: string, label: string, suffix: string) => {
-    const text = label
-      .replace(/[()[\]{}"]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    return `${prefix}${text || "Screen"}${suffix}`;
-  });
+const userFlowMermaidNodeShapes = [
+  { open: "([", close: "])" },
+  { open: "[(", close: ")]" },
+  { open: "((", close: "))" },
+  { open: "[[", close: "]]" },
+  { open: "{{", close: "}}" },
+  { open: "[", close: "]" },
+  { open: "(", close: ")" },
+  { open: "{", close: "}" },
+] as const;
+
+function cleanUserFlowLabel(value: string): string {
+  let label = value.trim();
+  if (label.startsWith("\"") && label.endsWith("\"")) label = label.slice(1, -1);
+  return label.replace(/"/g, "'").replace(/\s+/g, " ").trim() || "Step";
 }
 
-function normalizeBpmnUserFlowMermaid(value: string): string {
+function cleanUserFlowSubgraph(line: string, roleIndex: number): string {
+  const header = /^(\s*subgraph\s+)(.*)$/i.exec(line);
+  if (!header) return line;
+  const value = header[2].trim();
+  const labeled = /^([^\s[\]]+)\s*\[\s*([\s\S]*?)\s*\]$/.exec(value);
+  const rawId = labeled?.[1] ?? "";
+  const rawLabel = labeled?.[2] ?? value.replace(/^["']|["']$/g, "");
+  const id = /^[A-Za-z_][A-Za-z0-9_-]*$/.test(rawId) ? rawId : `role_${roleIndex}`;
+  return `${header[1]}${id}["${cleanUserFlowLabel(rawLabel)}"]`;
+}
+
+function findUserFlowLabelEnd(
+  line: string,
+  labelStart: number,
+  closing: string,
+): { label: string; closeStart: number } | null {
+  if (line[labelStart] === "\"") {
+    let quote = line.indexOf("\"", labelStart + 1);
+    while (quote >= 0) {
+      if (line.startsWith(closing, quote + 1)) {
+        return { label: line.slice(labelStart + 1, quote), closeStart: quote + 1 };
+      }
+      quote = line.indexOf("\"", quote + 1);
+    }
+  }
+
+  let closeStart = line.indexOf(closing, labelStart);
+  while (closeStart >= 0) {
+    let after = closeStart + closing.length;
+    while (after < line.length && /[ \t]/.test(line[after])) after += 1;
+    const rest = line.slice(after);
+    if (!rest || /^(?:--|==|-\.-|&|o--|x--|--o|--x|;)/.test(rest)) {
+      return { label: line.slice(labelStart, closeStart), closeStart };
+    }
+    closeStart = line.indexOf(closing, closeStart + closing.length);
+  }
+  return null;
+}
+
+function cleanUserFlowNodeLabels(line: string): string {
+  let output = "";
+  let cursor = 0;
+  let searchFrom = 0;
+  const identifier = /[A-Za-z_][A-Za-z0-9_-]*/g;
+  while (searchFrom < line.length) {
+    identifier.lastIndex = searchFrom;
+    const match = identifier.exec(line);
+    if (!match) break;
+    const id = match[0];
+    let openStart = match.index + id.length;
+    while (openStart < line.length && /[ \t]/.test(line[openStart])) openStart += 1;
+    const shape = userFlowMermaidNodeShapes.find(({ open }) => line.startsWith(open, openStart));
+    if (!shape || id.toLowerCase() === "subgraph") {
+      searchFrom = match.index + id.length;
+      continue;
+    }
+
+    const labelStart = openStart + shape.open.length;
+    const found = findUserFlowLabelEnd(line, labelStart, shape.close);
+    if (!found) {
+      searchFrom = match.index + id.length;
+      continue;
+    }
+
+    output += line.slice(cursor, openStart)
+      + shape.open
+      + `"${cleanUserFlowLabel(found.label)}"`
+      + shape.close;
+    cursor = found.closeStart + shape.close.length;
+    searchFrom = cursor;
+  }
+  return output + line.slice(cursor);
+}
+
+function removeUserFlowStatementSemicolons(value: string): string {
+  let inDoubleQuotes = false;
+  let result = "";
+  for (const character of value) {
+    if (character === "\"") inDoubleQuotes = !inDoubleQuotes;
+    if (character === ";" && !inDoubleQuotes) result += "\n";
+    else result += character;
+  }
+  return result;
+}
+
+export function sanitizeBpmnUserFlowMermaid(value: string): string {
   let flowchart = value.trim().replace(/^\uFEFF/, "");
   const fenced = /^```(?:mermaid)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(flowchart);
   if (fenced) flowchart = fenced[1].trim();
+  flowchart = removeUserFlowStatementSemicolons(flowchart).replace(/\n[ \t]*\n+/g, "\n");
+
+  flowchart = flowchart.replace(
+    /^(?:graph\s+TD|(?:flowchart|graph)\s+LR)\b[^\r\n]*/i,
+    "flowchart TD",
+  );
+
+  let roleIndex = 0;
+  flowchart = flowchart.split(/\r?\n/).map((line) => {
+    if (/^\s*subgraph\b/i.test(line)) {
+      roleIndex += 1;
+      return cleanUserFlowSubgraph(line, roleIndex);
+    }
+    return cleanUserFlowNodeLabels(line);
+  }).join("\n");
 
   flowchart = flowchart
     .replace(/<-->/g, "-->")
     .replace(/<--/g, "-->")
-    .replace(/-->[ \t]+\|/g, "-->|");
+    .replace(/--[ \t]*>/g, "-->")
+    .replace(/-->[ \t]*\|[ \t]*([^|\r\n]*?)[ \t]*\|/g, (_match, label: string) => `-->|${label.trim()}|`)
+    .replace(/-->\|([^|\r\n]*)\|[ \t]{2,}/g, "-->|$1| ");
 
-  return flowchart.replace(
-    /^(?:graph\s+TD|(?:flowchart|graph)\s+LR)\b[^\r\n]*/i,
-    "flowchart TD",
-  );
+  return flowchart.split("\n").map((line) => line.trimEnd()).join("\n").trim();
 }
 
 export function parseBpmnUserFlowResponse(content: string): unknown {
@@ -292,7 +398,7 @@ export function parseBpmnUserFlowResponse(content: string): unknown {
   if (typeof value.mermaid !== "string") {
     throw new Error("OpenRouter JSON must contain a string mermaid field.");
   }
-  const flowchart = sanitizeMermaidNodeLabels(normalizeBpmnUserFlowMermaid(value.mermaid));
+  const flowchart = sanitizeBpmnUserFlowMermaid(value.mermaid);
   if (
     !flowchart.trim() ||
     !/^flowchart\s+TD\b/i.test(flowchart) ||
