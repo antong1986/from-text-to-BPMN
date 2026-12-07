@@ -152,7 +152,7 @@ export function buildCompactBpmnUserFlowPrompt(
   context: BpmnUserFlowContext,
 ): CompactBpmnUserFlowPrompt {
   return {
-    p: context.processes.map((process) => {
+    p: context.processes.filter((process) => process.roles.length > 0).map((process) => {
       const nodeIds = new Map(process.nodes.map((node, index) => [node.id, `n${index + 1}`]));
       const roleIndexes = new Map<string, number>();
       process.roles.forEach((role, index) => {
@@ -208,7 +208,7 @@ Requirements:
 - Render every ordinary action or interface step as a rectangle using exactly id["Action text"].
 - Every outgoing edge from a diamond MUST have a short, visible branch label. Use the BPMN sequence-flow condition when supplied; otherwise use localized Yes/No or Да/Нет labels that match the condition. Example: decision_1 -->|Yes| action_1 and decision_1 -->|No| denied_1.
 - Use only the one-way arrow -->. Never use <--> or ---, or any other arrow/connector style.
-- Do not draw edges back to earlier steps unless the BPMN explicitly contains a loop or waiting cycle. Rejected, declined, and insufficient-resource branches must end in a terminal result instead of returning to the decision.
+- Preserve every loop explicitly present in the BPMN, including validation failures that return to a form or task for correction. Use a terminal result for rejected, declined, or insufficient-resource branches only when the BPMN ends that path; do not invent a loop or terminal result.
 - Use a distinct, simple node id for every node; quote every visible node and subgraph label. Keep Mermaid syntax characters such as parentheses, square brackets, braces, and double quotes out of visible text; rephrase them.
 - Use simple unique node ids, quote all visible node and subgraph labels, and do not include HTML, click directives, Mermaid init directives, or external links.
 - Do not include pools or lanes without human tasks. If no human-facing task exists, return a minimal flowchart.

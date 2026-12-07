@@ -86,6 +86,27 @@ test("User Flow prompt drops BPMN diagram coordinates and is over five times sma
   assert.ok(Buffer.byteLength(compact) * 5 < Buffer.byteLength(xmlWithDiagram));
 });
 
+test("User Flow prompt excludes fully automated processes and preserves only human-facing paths", async () => {
+  const context = await parseBpmnUserFlowContext(collaborationXml);
+  const compact = buildCompactBpmnUserFlowPrompt({
+    ...context,
+    processes: [
+      ...context.processes,
+      {
+        process: "Background automation",
+        pool: "No user-facing work",
+        roles: [],
+        nodes: [{ id: "Auto_1", type: "serviceTask", name: "Run in background" }],
+        edges: [],
+      },
+    ],
+  });
+
+  assert.equal(compact.p.length, 2);
+  assert.doesNotMatch(JSON.stringify(compact), /Background automation|Run in background/);
+  assert.match(JSON.stringify(compact), /Support agent|Customer/);
+});
+
 test("language follows diagram labels and falls back to the interface language", async () => {
   const russianContext = await parseBpmnUserFlowContext(`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
     <bpmn:process id="P"><bpmn:laneSet id="L"><bpmn:lane id="Lane" name="Специалист">
@@ -105,7 +126,8 @@ test("language follows diagram labels and falls back to the interface language",
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /exactly id\{"Question or condition\?"\}/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Every outgoing edge from a diamond MUST have a short, visible branch label/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Use only the one-way arrow -->/);
-  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /must end in a terminal result/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Preserve every loop explicitly present in the BPMN/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /validation failures that return to a form or task for correction/);
   assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /screenRegistry|\bscreens?\b/i);
 });
 
