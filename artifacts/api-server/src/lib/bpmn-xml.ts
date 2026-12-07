@@ -12,8 +12,8 @@ export function detectBpmnSourceLanguage(text: string): BpmnSourceLanguage {
 
 export function buildBpmnSourceLanguageInstruction(language: BpmnSourceLanguage): string {
   return language === "en"
-    ? "ЯЗЫКОВОЙ РЕЖИМ: ENGLISH. Исходное описание на английском. Все видимые текстовые подписи BPMN должны быть на английском: названия событий, задач и шлюзов, а также подписи и условия потоков. Не оставляй русские подписи. Сохраняй смысл и структуру процесса; переводи только текстовые подписи."
-    : "ЯЗЫКОВОЙ РЕЖИМ: РУССКИЙ. Исходное описание на русском. Все видимые текстовые подписи BPMN должны быть на русском: названия событий, задач и шлюзов, а также подписи и условия потоков. Не оставляй английские подписи. Сохраняй смысл и структуру процесса; переводи только текстовые подписи.";
+    ? "ЯЗЫКОВОЙ РЕЖИМ: ENGLISH. Исходное описание на английском. Все видимые текстовые подписи BPMN должны быть на английском: названия pool/participant, lanes, событий, задач и шлюзов, а также подписи и условия потоков. Не оставляй русские подписи. Сохраняй смысл и структуру процесса; переводи только текстовые подписи."
+    : "ЯЗЫКОВОЙ РЕЖИМ: РУССКИЙ. Исходное описание на русском. Все видимые текстовые подписи BPMN должны быть на русском: названия pool/participant, lanes, событий, задач и шлюзов, а также подписи и условия потоков. Не оставляй английские подписи. Сохраняй смысл и структуру процесса; переводи только текстовые подписи.";
 }
 
 function labelUsesWrongLanguage(label: string, language: BpmnSourceLanguage): boolean {
@@ -58,6 +58,108 @@ export function cleanAssistantXml(value: string): string {
   }
 
   return cleaned.trim();
+}
+
+type MutableBpmnElement = {
+  $type?: string;
+  id?: string;
+  name?: string;
+  [key: string]: unknown;
+};
+
+function readableBpmnIdLabel(id: string | undefined, language: BpmnSourceLanguage): string | null {
+  if (!id) return null;
+  const label = id
+    .replace(/^(?:startEvent|endEvent|intermediate(?:Catch|Throw)?Event|start|end|userTask|serviceTask|manualTask|scriptTask|businessRuleTask|task|exclusiveGateway|parallelGateway|inclusiveGateway|complexGateway|gateway|activity|node)[_-]?/i, "")
+    .replace(/([\p{Ll}\d])([\p{Lu}])/gu, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!label || /^(?:\d+|node\s+\d+|activity\s+\d+)$/i.test(label)) return null;
+  return labelUsesWrongLanguage(label, language) ? null : label;
+}
+
+function fallbackFlowNodeLabel(
+  type: string,
+  index: number,
+  language: BpmnSourceLanguage,
+): string {
+  const suffix = ` ${index}`;
+  if (type === "bpmn:StartEvent") return language === "ru" ? `Начало${index > 1 ? suffix : ""}` : `Start${index > 1 ? suffix : ""}`;
+  if (type === "bpmn:EndEvent") return language === "ru" ? `Завершение${index > 1 ? suffix : ""}` : `End${index > 1 ? suffix : ""}`;
+  if (type.includes("Gateway")) return language === "ru" ? `Условие${suffix}` : `Decision${suffix}`;
+  if (type.endsWith("Event")) return language === "ru" ? `Промежуточное событие${suffix}` : `Intermediate event${suffix}`;
+  if (type.endsWith("Task")) {
+    if (type === "bpmn:UserTask" || type === "bpmn:ManualTask") {
+      return language === "ru" ? `Действие пользователя${suffix}` : `User action${suffix}`;
+    }
+    if (type === "bpmn:ServiceTask" || type === "bpmn:ScriptTask" || type === "bpmn:BusinessRuleTask") {
+      return language === "ru" ? `Автоматическое действие${suffix}` : `Automated action${suffix}`;
+    }
+    return language === "ru" ? `Действие${suffix}` : `Task${suffix}`;
+  }
+  if (type === "bpmn:SubProcess") return language === "ru" ? `Подпроцесс${suffix}` : `Subprocess${suffix}`;
+  return language === "ru" ? `Элемент процесса${suffix}` : `Process step${suffix}`;
+}
+
+/**
+ * Give unnamed BPMN shapes a visible semantic label before validation/rendering.
+ * bpmn-js saveSVG already exports names from the BPMN model; this prevents a
+ * missing `name` attribute from becoming a blank task or gateway in that SVG.
+ */
+export async function ensureBpmnElementLabels(
+  xml: string,
+  language: BpmnSourceLanguage,
+): Promise<string> {
+  const cleaned = cleanAssistantXml(xml);
+  let rootElement: Awaited<ReturnType<typeof moddle.fromXML>>["rootElement"];
+  try {
+    ({ rootElement } = await moddle.fromXML(cleaned));
+  } catch {
+    return cleaned;
+  }
+
+  const visited = new WeakSet<object>();
+  const typeCounts = new Map<string, number>();
+  let changed = false;
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== "object" || visited.has(value)) return;
+    visited.add(value);
+    const element = value as MutableBpmnElement;
+    const type = element.$type ?? "";
+    if (type === "bpmn:Participant" && !element.name?.trim()) {
+      element.name = language === "ru" ? "Бизнес-процесс" : "Business process";
+      changed = true;
+    } else if (type === "bpmn:Lane" && !element.name?.trim()) {
+      const laneIndex = (typeCounts.get(type) ?? 0) + 1;
+      typeCounts.set(type, laneIndex);
+      element.name = language === "ru" ? `Дорожка ${laneIndex}` : `Lane ${laneIndex}`;
+      changed = true;
+    } else if (/^bpmn:.*(?:Event|Task|Gateway|SubProcess)$/.test(type) && !element.name?.trim()) {
+      const index = (typeCounts.get(type) ?? 0) + 1;
+      typeCounts.set(type, index);
+      element.name = readableBpmnIdLabel(element.id, language) ??
+        fallbackFlowNodeLabel(type, index, language);
+      changed = true;
+    }
+
+    for (const [key, child] of Object.entries(element)) {
+      if (key.startsWith("$")) continue;
+      if (Array.isArray(child)) child.forEach(visit);
+      else visit(child);
+    }
+  };
+  visit(rootElement);
+  if (!changed) return cleaned;
+
+  const mutableModdle = moddle as unknown as {
+    toXML(element: unknown, options: { format: boolean }): Promise<{ xml: string }>;
+  };
+  try {
+    return cleanAssistantXml((await mutableModdle.toXML(rootElement, { format: true })).xml);
+  } catch {
+    return cleaned;
+  }
 }
 
 const straightMainAxisTaskTypes = new Set(["bpmn:UserTask", "bpmn:ServiceTask"]);
@@ -144,7 +246,8 @@ export async function correctStraightMainAxisWaypoints(xml: string): Promise<str
     };
     const nodeId = shapeData.bpmnElement?.id;
     const bounds = shapeData.bounds;
-    if (!nodeId || !bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
+    if (!nodeId || !nodesById.has(nodeId) || !bounds ||
+      !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
       continue;
     }
 
@@ -426,7 +529,7 @@ export async function validateBpmnXml(
   const shapeBoundsByNodeId = new Map<string, { x: number; y: number; width: number; height: number }>();
   for (const shape of planeElements.filter((element) => element.$type === "bpmndi:BPMNShape")) {
     const shapeData = shape as unknown as {
-      bpmnElement?: { id?: string };
+      bpmnElement?: { id?: string; $type?: string };
       bounds?: { x: number; y: number; width: number; height: number };
     };
     const nodeId = shapeData.bpmnElement?.id;
@@ -443,6 +546,7 @@ export async function validateBpmnXml(
       warnings.push(`BPMNShape "${nodeId}" имеет некорректные dc:Bounds.`);
       continue;
     }
+    if (!nodeIds.has(nodeId)) continue;
     shapeBoundsByNodeId.set(nodeId, {
       x: bounds.x,
       y: bounds.y,
@@ -555,7 +659,15 @@ export async function validateBpmnXml(
   }
 
   if (expectedLanguage) {
-    const labels = flowElements
+    const processWithLanes = process as unknown as {
+      laneSets?: Array<{ lanes?: Array<{ name?: string }> }>;
+    };
+    const collaborations = (rootElement.rootElements ?? []).filter(
+      (element) => element.$type === "bpmn:Collaboration",
+    ) as unknown as Array<{ participants?: Array<{ name?: string }> }>;
+    const lanes = (processWithLanes.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
+    const participants = collaborations.flatMap((collaboration) => collaboration.participants ?? []);
+    const labels = [...flowElements, ...lanes, ...participants]
       .map((element) => (element as unknown as { name?: unknown }).name)
       .filter((label): label is string => typeof label === "string" && label.trim().length > 0);
 

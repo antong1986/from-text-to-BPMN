@@ -195,6 +195,37 @@ function parseXmlDocument(xml:string):XMLDocument {
   return doc;
 }
 
+export function ensureBpmnXmlLabels(xml:string,language:Language):string {
+  let doc:XMLDocument;
+  try {
+    doc=parseXmlDocument(xml);
+  } catch {
+    return xml;
+  }
+  const typeCounts=new Map<BpmnNode['type'],number>();
+  let changed=false;
+  Array.from(doc.getElementsByTagNameNS(BPMN_NS,'*')).forEach(element=>{
+    const type=graphTypeByBpmnElement[element.localName];
+    if(!type||element.getAttribute('name')?.trim())return;
+    const index=(typeCounts.get(type)??0)+1;
+    typeCounts.set(type,index);
+    const base=fallbackNodeNames[language][type];
+    element.setAttribute('name',`${base}${type==='start'||type==='end'?'':` ${index}`}`);
+    changed=true;
+  });
+  Array.from(doc.getElementsByTagNameNS(BPMN_NS,'participant')).forEach(element=>{
+    if(element.getAttribute('name')?.trim())return;
+    element.setAttribute('name',language==='ru'?'Бизнес-процесс':'Business process');
+    changed=true;
+  });
+  Array.from(doc.getElementsByTagNameNS(BPMN_NS,'lane')).forEach((element,index)=>{
+    if(element.getAttribute('name')?.trim())return;
+    element.setAttribute('name',language==='ru'?`Дорожка ${index+1}`:`Lane ${index+1}`);
+    changed=true;
+  });
+  return changed?new XMLSerializer().serializeToString(doc):xml;
+}
+
 export function extractBpmnXmlModel(xml:string):BpmnXmlModel {
   const doc=parseXmlDocument(xml);
   const process=Array.from(doc.getElementsByTagNameNS(BPMN_NS,'process'))[0];

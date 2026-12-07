@@ -7,6 +7,7 @@ import { embedBpmnXmlInSvg } from '../utils/svgToBpmnXml';
 import { taskChooserPaletteModule } from './taskChooserPalette';
 import { getUiText, translateBpmnUi, type Language } from '../i18n';
 import { applyBpmnSelectionOperations } from '../utils/bpmnSelectionOperations';
+import { ensureBpmnXmlLabels } from '../utils/bpmnBuilder';
 
 type Viewbox = {x:number;y:number;width:number;height:number;scale:number};
 type CanvasApi = {
@@ -258,7 +259,12 @@ export default function BPMNViewer({
         try { previousViewbox=modeler.current.get<CanvasApi>('canvas').viewbox(); } catch { previousViewbox=null; }
       }
       try {
-        const nextXml=incomingXml.current;
+        const incoming=incomingXml.current;
+        const nextXml=ensureBpmnXmlLabels(incoming,languageRef.current);
+        if(nextXml!==incoming) {
+          incomingXml.current=nextXml;
+          onXmlChangeRef.current(nextXml);
+        }
         modelerXml.current=nextXml;
         await modeler.current.importXML(nextXml);
         if(disposed)return;

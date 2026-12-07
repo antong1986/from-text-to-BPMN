@@ -6,6 +6,7 @@ import {
   cleanAssistantXml,
   correctStraightMainAxisWaypoints,
   detectBpmnSourceLanguage,
+  ensureBpmnElementLabels,
   validateBpmnXml,
 } from "../lib/bpmn-xml";
 import { fetchWithRetry, isTimeoutError } from "../lib/fetch-with-retry";
@@ -20,6 +21,8 @@ const OPENROUTER_TOTAL_TIMEOUT_MS = 240_000;
 const BPMN_XML_SYSTEM_PROMPT = `Ты — эксперт по BPMN 2.0 и компилятор описаний процессов в BPMN XML для bpmn-js.
 Верни только сырой, полный, корректный, импортируемый XML: первый непустой символ должен начинать тег <bpmn:definitions, а документ должен завершаться </bpmn:definitions>. Не сокращай XML ради экономии токенов и не пропускай узлы, потоки, графические bounds или waypoint. Не добавляй XML-декларацию, markdown, тройные кавычки, пояснения или текст до/после XML.
 Используй BPMN namespace http://www.omg.org/spec/BPMN/20100524/MODEL и пространства имён bpmndi, dc и di. Создай один bpmn:process, начальное и конечные события, задачи и шлюзы по смыслу описания, уникальные id и все необходимые sequenceFlow. Каждая ссылка sourceRef/targetRef должна вести на существующий элемент процесса.
+ПУЛЫ И ДОРОЖКИ — ОБЯЗАТЕЛЬНО: если в описании явно разделены исполнители, системы или зоны ответственности, создай один bpmn:collaboration с именованным bpmn:participant (pool), а внутри его bpmn:process — bpmn:laneSet с отдельной bpmn:lane для каждой такой зоны. Используй понятные названия из описания; например, разделяй «Локальный сервис / Aggregator» и «Фоновый worker / CAP v2» на две именованные дорожки, а не объединяй их в одну ленту. Добавь каждый узел процесса ровно в одну lane через bpmn:flowNodeRef. Не создавай дорожки, если описание не задаёт разные зоны ответственности. При наличии pool/lane добавь BPMNShape с dc:Bounds для participant и каждой lane; размести pool вокруг всех дорожек, дорожки — вокруг закреплённых в них узлов, а BPMNPlane свяжи с collaboration.
+ПОДПИСИ — ОБЯЗАТЕЛЬНО: у каждого события, задачи, подпроцесса и шлюза должен быть непустой осмысленный атрибут name. Называй действия глаголом, шлюзы — коротким вопросом на языке исходного описания. Не полагайся на BPMNLabel вместо name и не оставляй текст только в id: подписи должны быть видимыми в bpmn-js и в экспортированном SVG.
 ЯЗЫКОВАЯ ЛОКАЛИЗАЦИЯ — ОБЯЗАТЕЛЬНО: определи язык исходного описания процесса и на нём пиши все текстовые подписи модели: имена задач и шлюзов, названия событий и подписи условий sequenceFlow. Для запроса на русском используй русский, для запроса на английском — английский. Не переводи и не меняй BPMN-теги, атрибуты, namespace, id или структуру XML. Локализация не должна менять правила и значения координат X/Y.
 Для визуального отображения в bpmn-js обязательно добавь BPMNDiagram, BPMNPlane, BPMNShape с dc:Bounds для каждого события, задачи и шлюза, а также BPMNEdge с di:waypoint для каждого sequenceFlow. Координаты X и Y должны быть числовыми. Размещай узлы слева направо.
 
@@ -115,7 +118,8 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
     try {
       const payload: unknown = await response.json();
       const extractedXml = extractAssistantXml(payload) ?? "";
-      const xml = await correctStraightMainAxisWaypoints(extractedXml);
+      const labeledXml = await ensureBpmnElementLabels(extractedXml, sourceLanguage);
+      const xml = await correctStraightMainAxisWaypoints(labeledXml);
       const validation = await validateBpmnXml(xml, sourceLanguage);
       for (const warning of validation.warnings ?? []) {
         req.log.warn({ model, phase, geometryWarning: warning }, "BPMN XML validation warning");

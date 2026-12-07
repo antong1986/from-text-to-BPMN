@@ -7,6 +7,7 @@ import {
   cleanAssistantXml,
   correctStraightMainAxisWaypoints,
   detectBpmnSourceLanguage,
+  ensureBpmnElementLabels,
   hasBpmnLabelsInWrongLanguage,
   isCompleteBpmnXml,
   validateBpmnXml,
@@ -110,6 +111,34 @@ test("cleans markdown fences, introductory text, and trailing commentary", () =>
 test("accepts a BPMN document with valid nodes, references, shapes, and edges", async () => {
   assert.equal(await isCompleteBpmnXml(validXml), true);
   assert.deepEqual(await validateBpmnXml(validXml), { valid: true, reason: null });
+});
+
+test("fills missing task, gateway, pool, and lane names before SVG rendering", async () => {
+  const unnamed = validXml
+    .replace(' name="Review request"', "")
+    .replace(' name="Start"', "")
+    .replace(' name="Done"', "")
+    .replace(
+      '<bpmn:process id="Process_1" isExecutable="false">',
+      '<bpmn:collaboration id="Collaboration_1"><bpmn:participant id="Participant_1" processRef="Process_1" /></bpmn:collaboration><bpmn:process id="Process_1" isExecutable="false"><bpmn:laneSet id="LaneSet_1"><bpmn:lane id="Lane_1"><bpmn:flowNodeRef>Start_1</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_1</bpmn:flowNodeRef><bpmn:flowNodeRef>End_1</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>',
+    );
+  const labeled = await ensureBpmnElementLabels(unnamed, "en");
+  assert.match(labeled, /name="User action 1"/);
+  assert.match(labeled, /name="Start"/);
+  assert.match(labeled, /name="End"/);
+  assert.match(labeled, /name="Business process"/);
+  assert.match(labeled, /name="Lane 1"/);
+  assert.equal((await validateBpmnXml(labeled)).valid, true);
+
+  const unnamedGateway = validXml
+    .replaceAll("Task_1", "Gateway_1")
+    .replace(
+      '<bpmn:userTask id="Gateway_1" name="Review request" />',
+      '<bpmn:exclusiveGateway id="Gateway_1" />',
+    );
+  const labeledGateway = await ensureBpmnElementLabels(unnamedGateway, "ru");
+  assert.match(labeledGateway, /name="Условие 1"/);
+  assert.equal((await validateBpmnXml(labeledGateway)).valid, true);
 });
 
 test("detects the dominant language and reports labels that conflict with the prompt", async () => {
