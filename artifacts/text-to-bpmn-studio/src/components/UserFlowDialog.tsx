@@ -51,6 +51,7 @@ const svgPresentationProperties = [
 function serializeFigmaCompatibleSvg(source: SVGSVGElement): string {
   const exported = source.cloneNode(true) as SVGSVGElement;
   exported.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  exported.setAttribute('xml:space', 'preserve');
   const { width, height } = exported.viewBox.baseVal;
   if (width > 0 && height > 0) {
     exported.setAttribute('width', String(width));
@@ -69,13 +70,46 @@ function serializeFigmaCompatibleSvg(source: SVGSVGElement): string {
       const value = computedStyle.getPropertyValue(property).trim();
       if (value) exportedNode.setAttribute(property, value);
     });
-
-    exportedNode.removeAttribute('class');
-    exportedNode.removeAttribute('style');
   });
 
+  exported.querySelectorAll('.node rect, .node polygon, .node circle').forEach((shape) => {
+    shape.setAttribute('fill', '#FFFFFF');
+    shape.setAttribute('stroke', '#64748B');
+    shape.setAttribute('stroke-width', '1.5');
+    if (shape.tagName.toLowerCase() === 'rect') shape.setAttribute('rx', '6');
+  });
+
+  exported.querySelectorAll('.cluster rect').forEach((shape) => {
+    shape.setAttribute('fill', '#F8FAFC');
+    shape.setAttribute('stroke', '#CBD5E1');
+    shape.setAttribute('stroke-width', '1.5');
+    shape.setAttribute('rx', '8');
+  });
+
+  exported.querySelectorAll('.edgePath path, .flowchart-link').forEach((path) => {
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', '#475569');
+    path.setAttribute('stroke-width', '1.5');
+  });
+
+  exported.querySelectorAll('marker path, .arrowheadPath').forEach((path) => {
+    path.setAttribute('fill', '#475569');
+    path.setAttribute('stroke', 'none');
+  });
+
+  exported.querySelectorAll('text, tspan').forEach((text) => {
+    text.setAttribute('xml:space', 'preserve');
+    text.setAttribute('fill', '#0F172A');
+    text.setAttribute('font-family', 'Inter, Arial, sans-serif');
+    text.setAttribute('font-size', '13px');
+  });
+
+  exported.querySelectorAll('[class], [style]').forEach((element) => {
+    element.removeAttribute('class');
+    element.removeAttribute('style');
+  });
   exported.querySelectorAll('style').forEach((style) => style.remove());
-  exported.style.backgroundColor = 'transparent';
+  exported.setAttribute('style', 'background-color: transparent');
   return new XMLSerializer().serializeToString(exported);
 }
 
@@ -121,7 +155,13 @@ export default function UserFlowDialog({
           startOnLoad: false,
           securityLevel: 'strict',
           htmlLabels: false,
-          flowchart: { htmlLabels: false },
+          flowchart: {
+            htmlLabels: false,
+            curve: 'linear',
+            nodeSpacing: 60,
+            rankSpacing: 65,
+            padding: 16,
+          },
           theme: 'base',
           themeVariables: {
             primaryColor: '#ffffff',
