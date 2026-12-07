@@ -16,6 +16,69 @@ type Props = {
   onOpenChange: (open: boolean) => void;
 };
 
+const svgPresentationProperties = [
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-width',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-opacity',
+  'opacity',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'text-anchor',
+  'dominant-baseline',
+  'paint-order',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'vector-effect',
+  'visibility',
+  'display',
+  'shape-rendering',
+  'clip-path',
+  'filter',
+  'mask',
+] as const;
+
+function serializeFigmaCompatibleSvg(source: SVGSVGElement): string {
+  const exported = source.cloneNode(true) as SVGSVGElement;
+  exported.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const { width, height } = exported.viewBox.baseVal;
+  if (width > 0 && height > 0) {
+    exported.setAttribute('width', String(width));
+    exported.setAttribute('height', String(height));
+  }
+
+  const sourceNodes = [source, ...Array.from(source.querySelectorAll<SVGElement>('*'))];
+  const exportedNodes = [exported, ...Array.from(exported.querySelectorAll<SVGElement>('*'))];
+
+  sourceNodes.forEach((sourceNode, index) => {
+    const exportedNode = exportedNodes[index];
+    if (!exportedNode) return;
+
+    const computedStyle = window.getComputedStyle(sourceNode);
+    svgPresentationProperties.forEach((property) => {
+      const value = computedStyle.getPropertyValue(property).trim();
+      if (value) exportedNode.setAttribute(property, value);
+    });
+
+    exportedNode.removeAttribute('class');
+    exportedNode.removeAttribute('style');
+  });
+
+  exported.querySelectorAll('style').forEach((style) => style.remove());
+  exported.style.backgroundColor = 'transparent';
+  return new XMLSerializer().serializeToString(exported);
+}
+
 function buildMarkdown(data: BpmnUserFlowResponse, copy: StudioCopy): string {
   return [
     `# ${copy.userFlowTitle}`,
@@ -57,7 +120,20 @@ export default function UserFlowDialog({
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
-          theme: 'neutral',
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
+          theme: 'base',
+          themeVariables: {
+            primaryColor: '#ffffff',
+            primaryTextColor: '#0f172a',
+            primaryBorderColor: '#cbd5e1',
+            lineColor: '#64748b',
+            secondaryColor: '#f8fafc',
+            tertiaryColor: '#f1f5f9',
+            clusterBkg: '#f8fafc',
+            clusterBorder: '#cbd5e1',
+            fontFamily: 'Inter, Arial, sans-serif',
+          },
         });
         return mermaid.render(`user-flow-${chartId}`, data.mermaid);
       })
@@ -92,12 +168,8 @@ export default function UserFlowDialog({
   const downloadSvg = () => {
     const source = chartRef.current?.querySelector('svg');
     if (!source) return;
-    const exported = source.cloneNode(true) as SVGSVGElement;
-    if (!exported.hasAttribute('xmlns')) {
-      exported.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    }
     downloadFile(
-      new XMLSerializer().serializeToString(exported),
+      serializeFigmaCompatibleSvg(source),
       'image/svg+xml;charset=UTF-8',
       'user-flow.svg',
     );
