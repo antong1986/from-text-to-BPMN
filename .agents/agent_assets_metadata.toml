@@ -28,3 +28,17 @@ mtime_ms = 1792184398190
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:3a898d12-0269-42a6-b0bf-82a308c18107/da3724c3-3bf2-4bcf-a53b-031e29fe6eae/ee52f6e4-36ec-4e28-abf2-5b932ff7ad3a"
 storage_version_token = "1792184400021850"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "LJJDIDD1qTdWdMLNWl-rP"
+uri = "file://generated-artifacts/business-process-deletion-with-lanes.bpmn"
+type = "unspecified"
+title = "BPMN-схема удаления с двумя дорожками"
+description = "Краткая BPMN-схема по приложенной спецификации: локальный Aggregator и фоновый CAP v2 worker разделены по дорожкам; подписи элементов включены."
+logical_id = "f72dab24-746f-4eb8-9f4e-8ecf2865b719"
+content_hash = "sha256:e4a0b990d5c9f17466524beb2d9eee52ccfeec3e0eb673a14712967d8f8c9dc3"
+size = 17373
+mtime_ms = 1796663815608
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:3a898d12-0269-42a6-b0bf-82a308c18107/f72dab24-746f-4eb8-9f4e-8ecf2865b719/0b3c3267-5ba6-4a80-b97b-2913ee8afde2"
+storage_version_token = "1796666396184293"
+content_type = "application/octet-stream"
