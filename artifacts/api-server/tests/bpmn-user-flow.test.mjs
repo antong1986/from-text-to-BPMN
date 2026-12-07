@@ -113,20 +113,23 @@ test("User Flow response validates and returns only a grouped Mermaid flowchart"
     mermaid: `flowchart TD
   subgraph role_support["Support agent"]
     action_review["Review request"]
+    action_review --> action_resolved["Resolve request"]
   end`,
   };
   assert.deepEqual(GenerateUserFlowResponse.parse(valid), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(valid)), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
   assert.deepEqual(parseBpmnUserFlowResponse(`Here is the result:\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
-  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
+  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `${valid.mermaid}\n  click action_review "https://example.com"`,
-  })), /invalid Mermaid flowchart/);
+  })), {
+    mermaid: `${valid.mermaid}\n  click action_review "https://example.com"`,
+  });
   assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: "sequenceDiagram\n  A->>B: Click",
-  })), /invalid Mermaid flowchart/);
+  })), /unsupported Mermaid flowchart/);
   const validDecision = {
     mermaid: `flowchart TD
   subgraph role_support["Support agent"]
@@ -137,21 +140,42 @@ test("User Flow response validates and returns only a grouped Mermaid flowchart"
   decision_funds -->|No| end_declined["End: insufficient funds"]`,
   };
   assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(validDecision)), validDecision);
-  for (const invalidMermaid of [
-    valid.mermaid.replace("flowchart TD", "flowchart LR"),
-    `${validDecision.mermaid}\n  decision_funds --> action_approve`,
-    `${validDecision.mermaid}\n  action_review <--> action_approve`,
-    `${validDecision.mermaid}\n  action_review --- action_approve`,
-  ]) {
-    assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
-      mermaid: invalidMermaid,
-    })), /invalid Mermaid flowchart/);
+  const normalizeCases = [
+    {
+      input: `\`\`\`mermaid\ngraph TD\n  action_review["Review request"] --> |Yes| action_approve["Approve"]\n\`\`\``,
+      expected: `flowchart TD\n  action_review["Review request"] -->|Yes| action_approve["Approve"]`,
+    },
+    {
+      input: `flowchart LR\n  action_review["Review request"] <--> action_approve["Approve"]`,
+      expected: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
+    },
+    {
+      input: `graph LR\n  action_review["Review request"] <-- action_approve["Approve"]`,
+      expected: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
+    },
+    {
+      input: `flowchart TD\n  decision_funds{"Funds available?"} --> action_approve["Approve"]`,
+      expected: `flowchart TD\n  decision_funds{"Funds available?"} --> action_approve["Approve"]`,
+    },
+    {
+      input: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
+      expected: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
+    },
+  ];
+  for (const { input, expected } of normalizeCases) {
+    assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({ mermaid: input })), {
+      mermaid: expected,
+    });
+  }
+  for (const mermaid of ["", `flowchart TD\n  A["No edge"]`, "sequenceDiagram\n  A->>B"]) {
+    assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ mermaid })), /unsupported Mermaid flowchart/);
   }
   const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
     ...valid,
     mermaid: `flowchart TD
   subgraph role_support["Support (agent)"]
     action_review["Review [request] {now}"]
+    action_review --> action_done["Done"]
   end`,
   }));
   assert.match(sanitized.mermaid, /Support agent/);

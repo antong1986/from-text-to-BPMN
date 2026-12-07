@@ -211,10 +211,10 @@ test("User Flow endpoint reserves one shared free credit and returns only the Me
       choices: [{
         message: {
           content: `\`\`\`json\n${JSON.stringify({
-            mermaid: `flowchart TD
-  subgraph role_customer["Клиент"]
-    action_confirm["Подтвердить заявку"]
-  end`,
+            mermaid: `\`\`\`mermaid
+graph TD
+  action_confirm["Подтвердить заявку"] --> |Продолжить| action_review["Проверить заявку"]
+\`\`\``,
           })}\n\`\`\``,
         },
       }],
@@ -234,7 +234,11 @@ test("User Flow endpoint reserves one shared free credit and returns only the Me
       assert.equal(response.status, 200);
       const result = await response.json();
       assert.deepEqual(Object.keys(result), ["mermaid"]);
-      assert.match(result.mermaid, /^flowchart TD/);
+      assert.equal(
+        result.mermaid,
+        `flowchart TD
+  action_confirm["Подтвердить заявку"] -->|Продолжить| action_review["Проверить заявку"]`,
+      );
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);
       assert.equal(providerRequest.model, "openai/gpt-4o-mini");

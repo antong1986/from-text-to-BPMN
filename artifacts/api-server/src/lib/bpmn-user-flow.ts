@@ -249,36 +249,29 @@ function extractJsonObject(content: string): string | null {
 }
 
 function sanitizeMermaidNodeLabels(flowchart: string): string {
-  return flowchart.split("\n").map((line) => {
-    const declaration = /^(\s*(?:subgraph\s+)?[\w-]+\s*\[")(.+)("\]\s*)$/i.exec(line);
-    if (!declaration) return line;
-    const text = declaration[2]
+  return flowchart.replace(/(\b[\w-]+\s*\[")([^"\n]*)("\])/g, (_match, prefix: string, label: string, suffix: string) => {
+    const text = label
       .replace(/[()[\]{}"]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    return `${declaration[1]}${text || "Screen"}${declaration[3]}`;
-  }).join("\n");
+    return `${prefix}${text || "Screen"}${suffix}`;
+  });
 }
 
-function hasInvalidUserFlowEdges(flowchart: string): boolean {
-  const lines = flowchart.split(/\r?\n/);
-  const diamondIds = new Set(
-    lines.flatMap((line) => {
-      const match = /^\s*([\w-]+)\s*\{\s*"[^"\n]*"\s*\}\s*$/.exec(line);
-      return match ? [match[1]] : [];
-    }),
-  );
+function normalizeBpmnUserFlowMermaid(value: string): string {
+  let flowchart = value.trim().replace(/^\uFEFF/, "");
+  const fenced = /^```(?:mermaid)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(flowchart);
+  if (fenced) flowchart = fenced[1].trim();
 
-  for (const line of lines) {
-    const structuralLine = line
-      .replace(/\[\s*"[^"]*"\s*\]/g, "")
-      .replace(/\{\s*"[^"]*"\s*\}/g, "")
-      .replace(/\|[^|]*\|/g, "");
-    if (/(?:<-->|<--|---|==>|-\.\->|<-\.-)/.test(structuralLine)) return true;
-    const edge = /^\s*([\w-]+)\s+-->\s*(?:\|([^|\n]+)\|\s*)?([\w-]+)/.exec(line);
-    if (edge && diamondIds.has(edge[1]) && !edge[2]?.trim()) return true;
-  }
-  return false;
+  flowchart = flowchart
+    .replace(/<-->/g, "-->")
+    .replace(/<--/g, "-->")
+    .replace(/-->[ \t]+\|/g, "-->|");
+
+  return flowchart.replace(
+    /^(?:graph\s+TD|(?:flowchart|graph)\s+LR)\b[^\r\n]*/i,
+    "flowchart TD",
+  );
 }
 
 export function parseBpmnUserFlowResponse(content: string): unknown {
@@ -299,15 +292,13 @@ export function parseBpmnUserFlowResponse(content: string): unknown {
   if (typeof value.mermaid !== "string") {
     throw new Error("OpenRouter JSON must contain a string mermaid field.");
   }
-  const flowchart = sanitizeMermaidNodeLabels(value.mermaid.trim());
+  const flowchart = sanitizeMermaidNodeLabels(normalizeBpmnUserFlowMermaid(value.mermaid));
   if (
-    flowchart.length > 60_000 ||
+    !flowchart.trim() ||
     !/^flowchart\s+TD\b/i.test(flowchart) ||
-    !/^\s*subgraph\s+/im.test(flowchart) ||
-    /^\s*(?:click\b|%%\s*\{init)/im.test(flowchart) ||
-    hasInvalidUserFlowEdges(flowchart)
+    !flowchart.includes("-->")
   ) {
-    throw new Error("OpenRouter returned an invalid Mermaid flowchart; use top-down layout and labeled one-way diamond branches.");
+    throw new Error("OpenRouter returned an empty or unsupported Mermaid flowchart.");
   }
   return { mermaid: flowchart };
 }
