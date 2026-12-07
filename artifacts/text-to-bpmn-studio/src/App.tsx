@@ -516,7 +516,6 @@ function StudioApp(){
   };
 
   const handleDocumentSelected=async(file:File)=>{
-    if(!(await ensureGenerationAccess()))return;
     const requestId=++uploadRequestId.current;
     replyRequestId.current+=1;
     setIsReplyPending(false);
@@ -524,12 +523,11 @@ function StudioApp(){
     try{
       const result=await uploadDocument.mutateAsync({data:{file}});
       if(requestId!==uploadRequestId.current)return;
+      setUserInput(result.description);
       setChatMessages([]);setRollbackSnapshot(null);
-      applyGeneratedResult(result,result.description);
-      await refreshAuth();
+      setIsValidated(false);
     }catch(error){
       if(requestId!==uploadRequestId.current)return;
-      if(await handleGenerationAccessError(error))return;
       setAiError(getErrorText(error)??copy.documentErrorFallback);
     }finally{
       if(requestId===uploadRequestId.current)setIsDocumentUploading(false);

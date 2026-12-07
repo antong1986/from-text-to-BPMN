@@ -178,7 +178,7 @@ paths:
     post:
       operationId: uploadDocument
       tags: [text-to-bpmn]
-      summary: Extract a process description from a document and generate its BPMN graph
+      summary: Read the text of a document for diagram generation
       requestBody:
         required: true
         content:
@@ -187,7 +187,7 @@ paths:
               $ref: "#/components/schemas/DocumentUploadInput"
       responses:
         "200":
-          description: Extracted description and generated process graph
+          description: Extracted document text
           content:
             application/json:
               schema:
@@ -204,14 +204,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "502":
-          description: The AI provider returned an error or invalid graph
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "503":
-          description: AI provider credentials are not configured
+        "500":
+          description: The document text could not be prepared
           content:
             application/json:
               schema:
@@ -799,9 +793,7 @@ components:
       properties:
         description:
           type: string
-        graph:
-          $ref: "#/components/schemas/BpmnGraph"
-      required: [description, graph]
+      required: [description]
     BpmnSelectionEditInput:
       type: object
       properties:

@@ -158,27 +158,47 @@ test("User Flow endpoint rejects diagrams without user tasks without spending a 
   });
 });
 
-test("document upload accepts Markdown MIME types and parses Markdown before generation", async () => {
-  const user = {
-    id: 42,
-    isWhitelisted: false,
-    isPremium: false,
-    premiumUntil: null,
-    freeGenerationsLeft: 1,
+test("document upload returns Markdown and TXT immediately without auth, model calls, or quota use", async () => {
+  queries.length = 0;
+  const previousFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/chat/completions")) providerCalls++;
+    return previousFetch(input, init);
   };
+  const samples = [
+    {
+      mimeType: "text/markdown",
+      filename: "process.md",
+      contents: "# Оплата\r\n\r\n1. Проверить данные",
+      expected: "# Оплата\n\n1. Проверить данные",
+    },
+    {
+      mimeType: "text/plain",
+      filename: "process.txt",
+      contents: "Заявка создана\rПроверить заявку",
+      expected: "Заявка создана\nПроверить заявку",
+    },
+  ];
 
-  for (const mimeType of ["text/markdown", "application/octet-stream"]) {
-    await withServer(createApp(user), async (url) => {
-      const form = new FormData();
-      form.append("file", new Blob([" \n\n"], { type: mimeType }), "empty-process.md");
-      const response = await fetch(url.replace("/generate-user-flow", "/upload-document"), {
-        method: "POST",
-        body: form,
+  try {
+    for (const sample of samples) {
+      await withServer(createApp(null), async (url) => {
+        const form = new FormData();
+        form.append("file", new Blob([sample.contents], { type: sample.mimeType }), sample.filename);
+        const response = await fetch(url.replace("/generate-user-flow", "/upload-document"), {
+          method: "POST",
+          body: form,
+        });
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { description: sample.expected });
       });
-      assert.equal(response.status, 400);
-      assert.deepEqual(await response.json(), { error: "В документе не найден читаемый текст." });
-    });
+    }
+  } finally {
+    globalThis.fetch = previousFetch;
   }
+  assert.equal(providerCalls, 0);
+  assert.equal(queries.length, 0);
 });
 
 test("User Flow endpoint reserves one shared free credit and returns only the Mermaid flow", async () => {

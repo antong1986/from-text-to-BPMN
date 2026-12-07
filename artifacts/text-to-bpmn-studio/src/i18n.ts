@@ -555,6 +555,7 @@ const errorPairs: Array<[string, string]> = [
   ['Gemini вернул некорректный ответ.', 'Gemini returned an invalid response.'],
   ['Достигнут лимит запросов Gemini. Описание сохранено — повторите запрос позже или проверьте квоту Google.', 'Gemini request limit reached. Your description is saved; try again later or check your Google quota.'],
   ['Gemini временно недоступен. Автоматические повторные попытки не помогли. Описание сохранено — попробуйте немного позже.', 'Gemini is temporarily unavailable. Automatic retries did not help. Your description is saved; try again shortly.'],
+  ['Gemini временно недоступен. OpenRouter также не смог обработать запрос. Описание сохранено — попробуйте позже.', 'Gemini is temporarily unavailable. OpenRouter could not process the request either. Your description is saved; try again later.'],
   ['Gemini отклонил доступ. Администратору нужно проверить ключ API и разрешения Google.', 'Gemini denied access. An administrator should check the API key and Google permissions.'],
   ['Gemini отклонил запрос. Возможно, описание превышает ограничения модели; попробуйте разделить процесс на части.', 'Gemini rejected the request. The description may exceed model limits; try splitting the process into smaller parts.'],
   ['Gemini отклонил запрос. Администратору нужно проверить настройки модели.', 'Gemini rejected the request. An administrator should check the model settings.'],

@@ -5,7 +5,7 @@ import { fetchWithRetry, isTimeoutError } from "../lib/fetch-with-retry";
 import { BPMN_RESPONSE_FORMAT } from "../lib/bpmn-response-format";
 import { getRefinementIssue } from "../lib/bpmn-refinement";
 import { parseBpmnGraph, parseBpmnRefinement, parseBpmnSelectionEdit } from "../lib/parse-bpmn-graph";
-import { extractAndFilterText } from "../lib/document-preparser";
+import { extractDocumentText } from "../lib/document-preparser";
 import {
   GenerateBpmnBody,
   GenerateBpmnResponse,
@@ -64,6 +64,8 @@ const DEFAULT_AI_MODEL_NAME = "gemini-3.6-flash";
 const MAX_TOKENS = 16384;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const FALLBACK_AI_MODEL_NAME = "google/gemini-3.8-flash";
+const FALLBACK_STATUSES = new Set([429, 500, 502, 503, 504]);
 const USER_FLOW_MODEL = "openai/gpt-4o-mini";
 const USER_FLOW_TOTAL_TIMEOUT_MS = 120_000;
 const USER_FLOW_ATTEMPT_TIMEOUT_MS = 120_000;
@@ -129,6 +131,113 @@ function getAiModelName(): string {
   return process.env.AI_MODEL_NAME || DEFAULT_AI_MODEL_NAME;
 }
 
+async function callOpenRouterFallback(
+  messages: ChatMessage[],
+  req: Request,
+  graphOutput: boolean,
+): Promise<ModelResult> {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    req.log.error(
+      { fallbackModel: FALLBACK_AI_MODEL_NAME },
+      "OpenRouter fallback is unavailable because its API key is not configured",
+    );
+    return {
+      status: 503,
+      error: "OPENROUTER_API_KEY is not configured in the app's Secrets.",
+    };
+  }
+
+  let response: Response;
+  try {
+    response = await fetchWithRetry(`${OPENROUTER_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...(process.env.APP_URL ? { "HTTP-Referer": process.env.APP_URL } : {}),
+        "X-Title": "Text-to-BPMN Studio",
+      },
+      body: JSON.stringify({
+        model: FALLBACK_AI_MODEL_NAME,
+        max_tokens: MAX_TOKENS,
+        messages,
+        ...(graphOutput ? { response_format: BPMN_RESPONSE_FORMAT } : {}),
+      }),
+    }, {
+      totalTimeoutMs: 120_000,
+      attemptTimeoutMs: 60_000,
+      initialRetryDelayMs: 300,
+      maxRetryDelayMs: 1_200,
+      onRetry: (attempt, status) => req.log.warn(
+        { model: FALLBACK_AI_MODEL_NAME, attempt, status },
+        "Retrying a transient OpenRouter fallback failure",
+      ),
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "network request failed";
+    req.log.error(
+      { fallbackModel: FALLBACK_AI_MODEL_NAME, error: sanitizeProviderDetail(detail, apiKey) },
+      "OpenRouter fallback request failed after retries",
+    );
+    return {
+      status: 503,
+      error: "Gemini временно недоступен. OpenRouter также не смог обработать запрос. Описание сохранено — попробуйте позже.",
+    };
+  }
+
+  if (!response.ok) {
+    const reason = await describeOpenRouterFailure(response, apiKey);
+    req.log.error(
+      { fallbackModel: FALLBACK_AI_MODEL_NAME, providerStatus: response.status, reason },
+      "OpenRouter fallback returned an error",
+    );
+    return {
+      status: response.status === 429 ? 503 : 502,
+      error: response.status === 429
+        ? "OpenRouter продолжает ограничивать запросы после повторных попыток. Проверьте квоту модели и повторите запрос позже."
+        : "Gemini временно недоступен. OpenRouter также не смог обработать запрос. Описание сохранено — попробуйте позже.",
+    };
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    req.log.error(
+      {
+        fallbackModel: FALLBACK_AI_MODEL_NAME,
+        error: error instanceof Error ? error.message : "invalid response body",
+      },
+      "OpenRouter fallback returned an unreadable response",
+    );
+    return {
+      status: 502,
+      error: "Gemini временно недоступен. OpenRouter также не смог обработать запрос. Описание сохранено — попробуйте позже.",
+    };
+  }
+
+  const choice = payload && typeof payload === "object"
+    ? (payload as {
+        choices?: Array<{ message?: { content?: unknown } }>;
+      }).choices?.[0]
+    : undefined;
+  const content = extractOpenRouterContent(choice?.message?.content);
+  if (!content?.trim()) {
+    req.log.error({ fallbackModel: FALLBACK_AI_MODEL_NAME }, "OpenRouter fallback returned no text");
+    return {
+      status: 502,
+      error: "Gemini временно недоступен. OpenRouter также не смог обработать запрос. Описание сохранено — попробуйте позже.",
+    };
+  }
+
+  req.log.info(
+    { primaryModel: getAiModelName(), fallbackModel: FALLBACK_AI_MODEL_NAME },
+    "OpenRouter fallback generated a response",
+  );
+  return { content };
+}
+
 async function callModel(
   messages: ChatMessage[],
   req: Request,
@@ -162,15 +271,28 @@ async function callModel(
         } : {}),
       }),
     }, {
+      totalTimeoutMs: 120_000,
+      attemptTimeoutMs: 60_000,
+      initialRetryDelayMs: 300,
+      maxRetryDelayMs: 1_200,
       onRetry: (attempt, status) => req.log.warn(
         { model, attempt, status }, "Retrying a transient Gemini failure",
       ),
     });
   } catch (error) {
-    req.log.warn(
-      { model, error: error instanceof Error ? error.message : "request failed" },
-      "Gemini request could not be completed",
-    );
+    const detail = error instanceof Error ? error.message : "request failed";
+    req.log.warn({ model, error: detail }, "Gemini request could not be completed");
+    if (isTimeoutError(error) || error instanceof TypeError) {
+      req.log.warn(
+        {
+          model,
+          fallbackModel: FALLBACK_AI_MODEL_NAME,
+          reason: isTimeoutError(error) ? "timeout" : "network error",
+        },
+        "Trying OpenRouter fallback after Gemini request failure",
+      );
+      return callOpenRouterFallback(messages, req, graphOutput);
+    }
     return {
       status: 502,
       error: "Не удалось дождаться ответа Gemini после повторных попыток. Описание сохранено — попробуйте ещё раз немного позже.",
@@ -179,6 +301,13 @@ async function callModel(
 
   if (!response.ok) {
     req.log.warn({ model, status: response.status }, "Gemini returned an error");
+    if (FALLBACK_STATUSES.has(response.status)) {
+      req.log.warn(
+        { model, fallbackModel: FALLBACK_AI_MODEL_NAME, primaryStatus: response.status },
+        "Trying OpenRouter fallback after Gemini provider error",
+      );
+      return callOpenRouterFallback(messages, req, graphOutput);
+    }
     return {
       status: 502,
       error: response.status === 429
@@ -365,7 +494,7 @@ router.post("/generate", checkBPMNLimits, async (req, res): Promise<void> => {
   res.json(GenerateBpmnResponse.parse(result));
 });
 
-router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Promise<void> => {
+router.post("/upload-document",receiveDocument,async(req,res):Promise<void> => {
   const file=req.file;
   if(!file) {
     res.status(400).json({error:"Выберите файл .docx, .txt или .md для импорта."});
@@ -374,7 +503,7 @@ router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Pr
 
   let description:string;
   try {
-    description=await extractAndFilterText(file.buffer,extname(file.originalname));
+    description=await extractDocumentText(file.buffer,extname(file.originalname));
   } catch(error) {
     req.log.warn(
       {extension:extname(file.originalname),error:error instanceof Error ? error.message : "document parse failed"},
@@ -388,21 +517,10 @@ router.post("/upload-document",checkBPMNLimits,receiveDocument,async(req,res):Pr
     return;
   }
 
-  if (!ensureAiApiKey(res)) return;
-  if (!(await consumeBPMNGeneration(req))) {
-    sendPaymentRequired(res, req.bpmnLimitMode);
-    return;
-  }
-  const generated=await generateGraphFromDescription(description,req);
-  if("error" in generated) {
-    res.status(generated.status).json({error:generated.error});
-    return;
-  }
-
-  const output=UploadDocumentResponse.safeParse({description,graph:generated.graph});
+  const output=UploadDocumentResponse.safeParse({description});
   if(!output.success) {
     req.log.error({validation:output.error.message},"Document upload response failed contract validation");
-    res.status(500).json({error:"Не удалось обработать документ."});
+    res.status(500).json({error:"Не удалось подготовить текст документа."});
     return;
   }
   res.json(output.data);
