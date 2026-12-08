@@ -48,6 +48,7 @@ test("BPMN generation prompt keeps only logical XML and limits the diagram size"
   assert.match(routeSource, /проанализируй весь документ, включая заголовки, шаги, скобки/);
   assert.match(routeSource, /два или более разных действующих лица/);
   assert.match(routeSource, /Не своди разные роли в один плоский процесс/);
+  assert.match(routeSource, /Имя participant должно быть коротким \(не более 30 символов\)/);
   assert.match(routeSource, /не задавай name и не добавляй авто-подписи/);
   assert.match(routeSource, /Не добавляй gateway только ради слияния/);
   assert.match(routeSource, /Не создавай BPMNDiagram, BPMNPlane, BPMNShape, BPMNEdge/);
@@ -147,12 +148,26 @@ test("rebuilds lanes, participant bounds, and sequence-flow edges from logical B
     ...["Start_Lanes", "Task_Customer", "Task_System", "End_Lanes", "Start_Ops", "Task_Ops", "End_Ops"]
       .map((id) => shapesById.get(id).x + shapesById.get(id).width),
   ) + 120;
-  for (const id of [
-    "Lane_Customer", "Lane_System", "Participant_Lanes", "Lane_Ops", "Participant_Ops",
-  ]) {
+  for (const id of ["Lane_Customer", "Lane_System", "Lane_Ops"]) {
+    assert.equal(shapesById.get(id).x, 196);
+    assert.equal(shapesById.get(id).x + shapesById.get(id).width, expectedRight);
+  }
+  for (const id of ["Participant_Lanes", "Participant_Ops"]) {
     assert.equal(shapesById.get(id).x, 160);
     assert.equal(shapesById.get(id).x + shapesById.get(id).width, expectedRight);
   }
+  assert.equal(
+    shapesById.get("Lane_Customer").width,
+    shapesById.get("Participant_Lanes").width - 36,
+  );
+  assert.equal(
+    shapesById.get("Lane_System").y,
+    shapesById.get("Lane_Customer").y + shapesById.get("Lane_Customer").height,
+  );
+  assert.equal(
+    shapesById.get("Participant_Lanes").height,
+    shapesById.get("Lane_Customer").height + shapesById.get("Lane_System").height,
+  );
 });
 
 test("spaces tasks by 140px, keeps detours inside branch lanes, and positions flow labels", async () => {
@@ -207,7 +222,9 @@ test("spaces tasks by 140px, keeps detours inside branch lanes, and positions fl
   );
   const lane = shapesById.get("Lane_Branch");
   const pool = shapesById.get("Participant_Branch");
-  assert.equal(lane.x, 160);
+  assert.equal(pool.x, 160);
+  assert.equal(lane.x, pool.x + 36);
+  assert.ok(shapesById.get("Start_Branch").x >= lane.x + 44);
   assert.ok(lane.height >= 220);
 
   const columnNodes = [
@@ -488,14 +505,18 @@ test("sizes multi-step BPMN lanes for branch extents and recalculates pool width
     return bounds.y + bounds.height;
   }));
 
-  assert.ok(firstLaneBounds.y + firstLaneBounds.height <= secondLaneBounds.y);
+  assert.equal(firstLaneBounds.y + firstLaneBounds.height, secondLaneBounds.y);
   assert.ok(boundsFor("Branch_Upper").y >= firstLaneBounds.y);
   assert.ok(boundsFor("Branch_Lower").y + boundsFor("Branch_Lower").height <= firstLaneBounds.y + firstLaneBounds.height);
   assert.ok(boundsFor("Task_13").y >= secondLaneBounds.y);
   assert.ok(lane2Bottom <= secondLaneBounds.y + secondLaneBounds.height);
-  assert.equal(participantBounds.x, firstLaneBounds.x);
+  assert.equal(participantBounds.x, 160);
+  assert.equal(firstLaneBounds.x, participantBounds.x + 36);
   assert.equal(participantBounds.y, firstLaneBounds.y);
-  assert.equal(participantBounds.width, Math.max(firstLaneBounds.width, secondLaneBounds.width));
+  assert.equal(
+    participantBounds.width,
+    Math.max(firstLaneBounds.width, secondLaneBounds.width) + 36,
+  );
   assert.equal(participantBounds.y + participantBounds.height, secondLaneBounds.y + secondLaneBounds.height);
   const processRight = Math.max(...names.map((id) => {
     const bounds = boundsFor(id);
@@ -503,7 +524,7 @@ test("sizes multi-step BPMN lanes for branch extents and recalculates pool width
   }));
   for (const lane of lanes) {
     const laneBounds = boundsFor(lane.id);
-    assert.equal(laneBounds.x, 160);
+    assert.equal(laneBounds.x, participantBounds.x + 36);
     assert.equal(laneBounds.x + laneBounds.width, processRight + 120);
   }
   assert.equal(

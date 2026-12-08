@@ -285,6 +285,8 @@ const BPMN_LANE_VERTICAL_PADDING = 40;
 const BPMN_LANE_MIN_HEIGHT = 150;
 const BPMN_LANE_BRANCH_MIN_HEIGHT = 220;
 const BPMN_POOL_LEFT = 160;
+const BPMN_POOL_HEADER_WIDTH = 36;
+const BPMN_LANE_HEADER_WIDTH = 44;
 const BPMN_LANE_RIGHT_PADDING = 120;
 const BPMN_COLUMN_GAP = 140;
 const BPMN_TASK_WIDTH = 130;
@@ -645,7 +647,10 @@ export async function buildBpmnDiagramFromStructure(xml: string): Promise<string
       poolTop += laneHeights[laneIndex];
     }
 
-    let cursorX = 320;
+    let cursorX = BPMN_POOL_LEFT +
+      BPMN_POOL_HEADER_WIDTH +
+      BPMN_LANE_HEADER_WIDTH +
+      80;
     for (const node of orderedNodes) {
       const id = node.id as string;
       const type = node.$type ?? "";
@@ -923,8 +928,7 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
       const currentMaxBottom = laneBounds.length
         ? Math.max(...laneBounds.map((bounds) => bounds.y + bounds.height))
         : currentMinY + BPMN_LANE_MIN_HEIGHT - BPMN_LANE_VERTICAL_PADDING * 2;
-      const naturalTop = Math.max(0, currentMinY - BPMN_LANE_VERTICAL_PADDING);
-      const laneTop = Math.max(laneCursorY, naturalTop);
+      const laneTop = laneCursorY;
       const deltaY = laneTop + BPMN_LANE_VERTICAL_PADDING - currentMinY;
 
       if (deltaY !== 0) {
@@ -951,9 +955,9 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
       );
       setShapeBounds(
         lane,
-        globalLeft,
+        globalLeft + BPMN_POOL_HEADER_WIDTH,
         laneTop,
-        commonRight - globalLeft,
+        commonRight - (globalLeft + BPMN_POOL_HEADER_WIDTH),
         laneHeight,
       );
       laneCursorY = laneTop + laneHeight;
