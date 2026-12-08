@@ -252,7 +252,12 @@ function segmentIntersectsBounds(
 
 const BPMN_LANE_VERTICAL_PADDING = 40;
 const BPMN_LANE_MIN_HEIGHT = 150;
-const BPMN_LANE_RIGHT_PADDING = 150;
+const BPMN_LANE_BRANCH_MIN_HEIGHT = 220;
+const BPMN_POOL_LEFT = 160;
+const BPMN_LANE_RIGHT_PADDING = 120;
+const BPMN_COLUMN_GAP = 140;
+const BPMN_TASK_WIDTH = 130;
+const BPMN_TASK_HEIGHT = 80;
 
 type MutableShape = MutableBpmnElement & {
   bpmnElement?: { id?: string };
@@ -260,8 +265,9 @@ type MutableShape = MutableBpmnElement & {
 };
 
 type MutableEdge = MutableBpmnElement & {
-  bpmnElement?: { id?: string };
+  bpmnElement?: { id?: string; name?: string };
   waypoint?: BpmnPoint[];
+  label?: MutableBpmnElement & { bounds?: ShapeBounds };
 };
 
 function compressOrthogonalPoints(points: BpmnPoint[]): BpmnPoint[] {
@@ -294,6 +300,7 @@ function routeBetweenShapes(
   source: ShapeBounds,
   target: ShapeBounds,
   obstacles: ShapeBounds[],
+  options: { laneBounds?: ShapeBounds } = {},
 ): BpmnPoint[] {
   const sourceCenterY = source.y + source.height / 2;
   const targetCenterY = target.y + target.height / 2;
@@ -310,6 +317,26 @@ function routeBetweenShapes(
 
   if (forward && sourceCenterY === targetCenterY && routeIsClear([start, end], unrelated)) {
     return [start, end];
+  }
+
+  if (forward && sourceCenterY === targetCenterY && end.x - start.x > 40) {
+    for (const corridorY of [sourceCenterY + 45, sourceCenterY - 45]) {
+      const laneBounds = options.laneBounds;
+      if (
+        laneBounds &&
+        (corridorY <= laneBounds.y + 15 ||
+          corridorY >= laneBounds.y + laneBounds.height - 15)
+      ) {
+        continue;
+      }
+      const route = compressOrthogonalPoints([
+        start,
+        { x: start.x, y: corridorY },
+        { x: end.x, y: corridorY },
+        end,
+      ]);
+      if (route.length >= 2 && routeIsClear(route, unrelated)) return route;
+    }
   }
 
   if (forward) {
@@ -338,7 +365,6 @@ function routeBetweenShapes(
     }
   }
 
-  const minY = Math.min(...obstacles.map((bounds) => bounds.y), source.y, target.y);
   const maxBottom = Math.max(
     ...obstacles.map((bounds) => bounds.y + bounds.height),
     source.y + source.height,
@@ -347,7 +373,7 @@ function routeBetweenShapes(
   const direction = forward ? 1 : -1;
   const outerX1 = start.x + direction * 20;
   const outerX2 = end.x - direction * 20;
-  for (const corridorY of [minY - 30, maxBottom + 30]) {
+  for (const corridorY of [maxBottom + 30]) {
     const route = compressOrthogonalPoints([
       start,
       { x: outerX1, y: sourceCenterY },
@@ -365,6 +391,41 @@ function routeBetweenShapes(
     { x: outerX1, y: targetCenterY },
     end,
   ]);
+}
+
+function getBpmnEdgeLabelBounds(label: string, points: BpmnPoint[]): ShapeBounds {
+  const width = Math.max(36, Math.min(220, label.trim().length * 7));
+  const horizontalSegments = points.slice(1).flatMap((point, index) => {
+    const previous = points[index];
+    return previous.y === point.y
+      ? [{ start: previous, end: point, length: Math.abs(point.x - previous.x) }]
+      : [];
+  }).sort((left, right) => right.length - left.length);
+  const horizontal = horizontalSegments[0];
+  if (horizontal) {
+    return {
+      x: (horizontal.start.x + horizontal.end.x) / 2 - width / 2,
+      y: horizontal.start.y - 18,
+      width,
+      height: 16,
+    };
+  }
+
+  const verticalSegments = points.slice(1).flatMap((point, index) => {
+    const previous = points[index];
+    return previous.x === point.x
+      ? [{ start: previous, end: point, length: Math.abs(point.y - previous.y) }]
+      : [];
+  }).sort((left, right) => right.length - left.length);
+  const vertical = verticalSegments[0];
+  return vertical
+    ? {
+        x: vertical.start.x + 8,
+        y: (vertical.start.y + vertical.end.y) / 2 - 8,
+        width,
+        height: 16,
+      }
+    : { x: 0, y: 0, width, height: 16 };
 }
 
 export function stripBpmnDiagramSection(xml: string): {
@@ -413,68 +474,96 @@ export async function buildBpmnDiagramFromStructure(xml: string): Promise<string
   type FlowData = MutableBpmnElement & {
     sourceRef?: { id?: string };
     targetRef?: { id?: string };
+    name?: string;
   };
 
   const root = rootElement as unknown as RootData;
-  const process = (root.rootElements ?? []).find(
-    (element) => element.$type === "bpmn:Process",
-  ) as ProcessData | undefined;
-  if (!process) return xml;
-
-  const flowElements = process.flowElements ?? [];
-  const nodes = flowElements.filter(
-    (element) => element.$type !== "bpmn:SequenceFlow" && element.id,
-  );
-  const flows = flowElements.filter(
-    (element) => element.$type === "bpmn:SequenceFlow",
-  ) as FlowData[];
-  if (!nodes.length) return xml;
-
-  const lanes = (process.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
-  const laneByNodeId = new Map<string, number>();
-  lanes.forEach((lane, laneIndex) => {
-    for (const reference of lane.flowNodeRef ?? []) {
-      const id = typeof reference === "string" ? reference : reference.id;
-      if (id && !laneByNodeId.has(id)) laneByNodeId.set(id, laneIndex);
-    }
-  });
-
-  const nodesById = new Map(nodes.map((node) => [node.id as string, node]));
-  const inDegree = new Map([...nodesById.keys()].map((id) => [id, 0]));
-  const nextById = new Map<string, string[]>();
-  for (const flow of flows) {
-    const from = flow.sourceRef?.id;
-    const to = flow.targetRef?.id;
-    if (!from || !to || !nodesById.has(from) || !nodesById.has(to)) continue;
-    nextById.set(from, [...(nextById.get(from) ?? []), to]);
-    inDegree.set(to, (inDegree.get(to) ?? 0) + 1);
-  }
-
-  const orderedNodes: MutableBpmnElement[] = [];
-  const queue = nodes
-    .filter((node) => node.id && inDegree.get(node.id) === 0)
-    .map((node) => node.id as string);
-  const visited = new Set<string>();
-  while (queue.length) {
-    const id = queue.shift();
-    if (!id || visited.has(id)) continue;
-    visited.add(id);
-    const node = nodesById.get(id);
-    if (node) orderedNodes.push(node);
-    for (const nextId of nextById.get(id) ?? []) {
-      const degree = (inDegree.get(nextId) ?? 0) - 1;
-      inDegree.set(nextId, degree);
-      if (degree === 0) queue.push(nextId);
-    }
-  }
-  for (const node of nodes) {
-    if (node.id && !visited.has(node.id)) orderedNodes.push(node);
-  }
+  const processes = (root.rootElements ?? [])
+    .filter((element) => element.$type === "bpmn:Process") as ProcessData[];
+  if (!processes.length) return xml;
 
   const mutableModdle = moddle as unknown as {
     create(type: string, properties: Record<string, unknown>): unknown;
     toXML(element: unknown, options: { format: boolean }): Promise<{ xml: string }>;
   };
+  const processLayouts = processes.flatMap((process) => {
+    const flowElements = process.flowElements ?? [];
+    const nodes = flowElements.filter(
+      (element) => element.$type !== "bpmn:SequenceFlow" && element.id,
+    );
+    if (!nodes.length) return [];
+    const flows = flowElements.filter(
+      (element) => element.$type === "bpmn:SequenceFlow",
+    ) as FlowData[];
+    const lanes = (process.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
+    const laneByNodeId = new Map<string, number>();
+    lanes.forEach((lane, laneIndex) => {
+      for (const reference of lane.flowNodeRef ?? []) {
+        const id = typeof reference === "string" ? reference : reference.id;
+        if (id && !laneByNodeId.has(id)) laneByNodeId.set(id, laneIndex);
+      }
+    });
+
+    const nodesById = new Map(nodes.map((node) => [node.id as string, node]));
+    const inDegree = new Map([...nodesById.keys()].map((id) => [id, 0]));
+    const nextById = new Map<string, string[]>();
+    const previousById = new Map<string, string[]>();
+    for (const flow of flows) {
+      const from = flow.sourceRef?.id;
+      const to = flow.targetRef?.id;
+      if (!from || !to || !nodesById.has(from) || !nodesById.has(to)) continue;
+      nextById.set(from, [...(nextById.get(from) ?? []), to]);
+      previousById.set(to, [...(previousById.get(to) ?? []), from]);
+      inDegree.set(to, (inDegree.get(to) ?? 0) + 1);
+    }
+
+    const orderedNodes: MutableBpmnElement[] = [];
+    const queue = nodes
+      .filter((node) => node.id && inDegree.get(node.id) === 0)
+      .map((node) => node.id as string);
+    const visited = new Set<string>();
+    while (queue.length) {
+      const id = queue.shift();
+      if (!id || visited.has(id)) continue;
+      visited.add(id);
+      const node = nodesById.get(id);
+      if (node) orderedNodes.push(node);
+      for (const nextId of nextById.get(id) ?? []) {
+        const degree = (inDegree.get(nextId) ?? 0) - 1;
+        inDegree.set(nextId, degree);
+        if (degree === 0) queue.push(nextId);
+      }
+    }
+    for (const node of nodes) {
+      if (node.id && !visited.has(node.id)) orderedNodes.push(node);
+    }
+
+    const laneCount = Math.max(lanes.length, 1);
+    const branchLaneIndexes = new Set<number>();
+    for (const node of nodes) {
+      if (!node.id || !isGatewayNode(node.$type, node.id)) continue;
+      if ((nextById.get(node.id)?.length ?? 0) > 1 ||
+        (previousById.get(node.id)?.length ?? 0) > 1) {
+        branchLaneIndexes.add(laneByNodeId.get(node.id) ?? 0);
+      }
+    }
+    return [{
+      process,
+      nodes,
+      flows,
+      lanes,
+      laneByNodeId,
+      nextById,
+      previousById,
+      orderedNodes,
+      laneCount,
+      branchLaneIndexes,
+      laneBaseYs: [] as number[],
+      laneHeights: [] as number[],
+    }];
+  });
+  if (!processLayouts.length) return xml;
+
   const rootIds = new Set(
     (root.rootElements ?? []).flatMap((element) => [
       element.id,
@@ -505,56 +594,101 @@ export async function buildBpmnDiagramFromStructure(xml: string): Promise<string
   const planeId = nextId("BPMNPlane_Generated");
   const planeElements: unknown[] = [];
   const nodeShapes = new Map<string, ShapeBounds>();
+  let poolTop = 40;
+  for (const layout of processLayouts) {
+    const {
+      nodes,
+      flows,
+      laneByNodeId,
+      orderedNodes,
+      laneCount,
+      branchLaneIndexes,
+      laneBaseYs,
+      laneHeights,
+    } = layout;
+    for (let laneIndex = 0; laneIndex < laneCount; laneIndex += 1) {
+      laneBaseYs[laneIndex] = poolTop;
+      laneHeights[laneIndex] = branchLaneIndexes.has(laneIndex)
+        ? BPMN_LANE_BRANCH_MIN_HEIGHT
+        : BPMN_LANE_MIN_HEIGHT;
+      poolTop += laneHeights[laneIndex];
+    }
 
-  orderedNodes.forEach((node, index) => {
-    const id = node.id as string;
-    const type = node.$type ?? "";
-    const width = type.includes("Gateway")
-      ? 50
-      : type === "bpmn:SubProcess"
-        ? 150
-        : type.endsWith("Task")
-          ? 110
-          : 36;
-    const height = type.includes("Gateway")
-      ? 50
-      : type === "bpmn:SubProcess"
-        ? 100
-        : type.endsWith("Task")
-          ? 80
-          : 36;
-    const laneIndex = laneByNodeId.get(id) ?? 0;
-    const centerX = 100 + index * 160;
-    const centerY = 120 + laneIndex * 220;
-    const bounds = {
-      x: centerX - width / 2,
-      y: centerY - height / 2,
-      width,
-      height,
-    };
-    const shape = mutableModdle.create("bpmndi:BPMNShape", {
-      id: nextId(`Shape_${id}`),
-      bpmnElement: node,
-      bounds: mutableModdle.create("dc:Bounds", bounds),
-    }) as MutableShape;
-    planeElements.push(shape);
-    nodeShapes.set(id, bounds);
-  });
+    let cursorX = 320;
+    for (const node of orderedNodes) {
+      const id = node.id as string;
+      const type = node.$type ?? "";
+      const width = type.includes("Gateway")
+        ? 50
+        : type === "bpmn:SubProcess"
+          ? 150
+          : type.endsWith("Task")
+            ? BPMN_TASK_WIDTH
+            : 36;
+      const height = type.includes("Gateway")
+        ? 50
+        : type === "bpmn:SubProcess"
+          ? 100
+          : type.endsWith("Task")
+            ? BPMN_TASK_HEIGHT
+            : 36;
+      const laneIndex = laneByNodeId.get(id) ?? 0;
+      const bounds = {
+        x: cursorX,
+        y: laneBaseYs[laneIndex] + (laneHeights[laneIndex] - height) / 2,
+        width,
+        height,
+      };
+      cursorX += width + BPMN_COLUMN_GAP;
+      const shape = mutableModdle.create("bpmndi:BPMNShape", {
+        id: nextId(`Shape_${id}`),
+        bpmnElement: node,
+        bounds: mutableModdle.create("dc:Bounds", bounds),
+      }) as MutableShape;
+      planeElements.push(shape);
+      nodeShapes.set(id, bounds);
+    }
 
-  const obstacles = [...nodeShapes.values()];
-  for (const flow of flows) {
-    if (!flow.id) continue;
-    const source = flow.sourceRef?.id ? nodeShapes.get(flow.sourceRef.id) : undefined;
-    const target = flow.targetRef?.id ? nodeShapes.get(flow.targetRef.id) : undefined;
-    const waypoints = source && target
-      ? routeBetweenShapes(source, target, obstacles)
-      : [];
-    const edge = mutableModdle.create("bpmndi:BPMNEdge", {
-      id: nextId(`Edge_${flow.id}`),
-      bpmnElement: flow,
-      waypoint: waypoints.map((point) => mutableModdle.create("dc:Point", point)),
-    });
-    planeElements.push(edge);
+    const obstacles = nodes
+      .map((node) => node.id ? nodeShapes.get(node.id) : undefined)
+      .filter((bounds): bounds is ShapeBounds => Boolean(bounds));
+    for (const flow of flows) {
+      if (!flow.id) continue;
+      const sourceId = flow.sourceRef?.id;
+      const targetId = flow.targetRef?.id;
+      const source = sourceId ? nodeShapes.get(sourceId) : undefined;
+      const target = targetId ? nodeShapes.get(targetId) : undefined;
+      const sourceLane = sourceId ? laneByNodeId.get(sourceId) ?? 0 : 0;
+      const targetLane = targetId ? laneByNodeId.get(targetId) ?? 0 : 0;
+      const sameLane = sourceLane === targetLane;
+      const laneBounds = sameLane
+        ? {
+            x: BPMN_POOL_LEFT,
+            y: laneBaseYs[sourceLane],
+            width: Math.max(cursorX, BPMN_POOL_LEFT) - BPMN_POOL_LEFT,
+            height: laneHeights[sourceLane],
+          }
+        : undefined;
+      const waypoints = source && target
+        ? routeBetweenShapes(source, target, obstacles, { laneBounds })
+        : [];
+      const labelBounds = flow.name?.trim()
+        ? getBpmnEdgeLabelBounds(flow.name, waypoints)
+        : undefined;
+      const edge = mutableModdle.create("bpmndi:BPMNEdge", {
+        id: nextId(`Edge_${flow.id}`),
+        bpmnElement: flow,
+        waypoint: waypoints.map((point) => mutableModdle.create("dc:Point", point)),
+        ...(labelBounds
+          ? {
+              label: mutableModdle.create("bpmndi:BPMNLabel", {
+                bounds: mutableModdle.create("dc:Bounds", labelBounds),
+              }),
+            }
+          : {}),
+      });
+      planeElements.push(edge);
+    }
   }
 
   const plane = mutableModdle.create("bpmndi:BPMNPlane", {
@@ -686,6 +820,18 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
   let changed = false;
   const movedNodeIds = new Map<string, number>();
   let documentBottom = 0;
+  const allNodeBounds = processes.flatMap((process) =>
+    (process.flowElements ?? [])
+      .filter((element) => element.$type !== "bpmn:SequenceFlow" && element.id)
+      .map((node) => node.id ? shapeByElementId.get(node.id)?.bounds : undefined)
+      .filter((bounds): bounds is ShapeBounds =>
+        Boolean(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)),
+      ),
+  );
+  const commonRight = Math.max(
+    BPMN_POOL_LEFT,
+    ...allNodeBounds.map((bounds) => bounds.x + bounds.width),
+  ) + BPMN_LANE_RIGHT_PADDING;
 
   for (const process of processes) {
     const lanes = (process.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
@@ -701,18 +847,40 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
       );
     if (!processBounds.length) continue;
 
-    const globalLeft = Math.min(...processBounds.map((bounds) => bounds.x)) - 60;
-    const globalRight = Math.max(...processBounds.map((bounds) => bounds.x + bounds.width));
+    const globalLeft = BPMN_POOL_LEFT;
     let laneCursorY = Math.max(documentBottom, Math.min(...processBounds.map((bounds) => bounds.y)) - BPMN_LANE_VERTICAL_PADDING);
     let firstLaneY = laneCursorY;
     const assignedNodeIds = new Set<string>();
-    const laneRightEdges: number[] = [];
+    const laneByNodeId = new Map<string, LaneData>();
+    const incomingCountByNodeId = new Map<string, number>();
+    const outgoingCountByNodeId = new Map<string, number>();
+    for (const flow of (process.flowElements ?? []).filter(
+      (element) => element.$type === "bpmn:SequenceFlow",
+    )) {
+      const flowData = flow as MutableBpmnElement & {
+        sourceRef?: { id?: string };
+        targetRef?: { id?: string };
+      };
+      if (flowData.sourceRef?.id) {
+        outgoingCountByNodeId.set(
+          flowData.sourceRef.id,
+          (outgoingCountByNodeId.get(flowData.sourceRef.id) ?? 0) + 1,
+        );
+      }
+      if (flowData.targetRef?.id) {
+        incomingCountByNodeId.set(
+          flowData.targetRef.id,
+          (incomingCountByNodeId.get(flowData.targetRef.id) ?? 0) + 1,
+        );
+      }
+    }
 
     for (const lane of lanes) {
       const nodeIds = (lane.flowNodeRef ?? [])
         .map((reference) => typeof reference === "string" ? reference : reference.id)
         .filter((id): id is string => Boolean(id && processNodeIds.has(id) && !assignedNodeIds.has(id)));
       nodeIds.forEach((id) => assignedNodeIds.add(id));
+      nodeIds.forEach((id) => laneByNodeId.set(id, lane));
       const laneBounds = nodeIds
         .map((id) => shapeByElementId.get(id)?.bounds)
         .filter((bounds): bounds is ShapeBounds =>
@@ -739,19 +907,22 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
       }
 
       const maxBottom = currentMaxBottom + deltaY;
+      const hasVerticalBranch = nodeIds.some((id) => {
+        const node = processNodes.find((element) => element.id === id);
+        return isGatewayNode(node?.$type, id) &&
+          ((incomingCountByNodeId.get(id) ?? 0) > 1 ||
+            (outgoingCountByNodeId.get(id) ?? 0) > 1);
+      });
       const laneHeight = Math.max(
         BPMN_LANE_MIN_HEIGHT,
+        hasVerticalBranch ? BPMN_LANE_BRANCH_MIN_HEIGHT : BPMN_LANE_MIN_HEIGHT,
         maxBottom - (currentMinY + deltaY) + BPMN_LANE_VERTICAL_PADDING * 2,
       );
-      const laneRight = laneBounds.length
-        ? Math.max(...laneBounds.map((bounds) => bounds.x + bounds.width))
-        : globalRight;
-      laneRightEdges.push(laneRight);
       setShapeBounds(
         lane,
         globalLeft,
         laneTop,
-        laneRight + BPMN_LANE_RIGHT_PADDING - globalLeft,
+        commonRight - globalLeft,
         laneHeight,
       );
       laneCursorY = laneTop + laneHeight;
@@ -804,12 +975,11 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
       plane.bpmnElement = collaboration;
       changed = true;
     }
-    const participantRight = Math.max(globalRight, ...laneRightEdges);
     setShapeBounds(
       participant,
       globalLeft,
       firstLaneY,
-      participantRight + BPMN_LANE_RIGHT_PADDING - globalLeft,
+      commonRight - globalLeft,
       laneCursorY - firstLaneY,
     );
     documentBottom = Math.max(documentBottom, laneCursorY);
@@ -842,7 +1012,14 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
         }
         continue;
       }
-      const points = routeBetweenShapes(sourceBounds, targetBounds, obstacleBounds);
+      const sourceLane = sourceId ? laneByNodeId.get(sourceId) : undefined;
+      const targetLane = targetId ? laneByNodeId.get(targetId) : undefined;
+      const laneBounds = sourceLane && sourceLane === targetLane
+        ? shapeByElementId.get(sourceLane.id ?? "")?.bounds
+        : undefined;
+      const points = routeBetweenShapes(sourceBounds, targetBounds, obstacleBounds, {
+        laneBounds,
+      });
       edge.waypoint = points.map((point) =>
         mutableModdle.create("dc:Point", point) as BpmnPoint,
       );
@@ -854,6 +1031,53 @@ export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<strin
   try {
     const serializedXml = (await mutableModdle.toXML(rootElement, { format: true })).xml;
     return cleanAssistantXml(serializedXml);
+  } catch {
+    return xml;
+  }
+}
+
+export async function positionBpmnEdgeLabels(xml: string): Promise<string> {
+  let rootElement: Awaited<ReturnType<typeof moddle.fromXML>>["rootElement"];
+  try {
+    ({ rootElement } = await moddle.fromXML(xml));
+  } catch {
+    return xml;
+  }
+
+  const diagram = rootElement.diagrams?.find(
+    (element) => element.$type === "bpmndi:BPMNDiagram",
+  );
+  const edges = diagram?.plane?.planeElement?.filter(
+    (element) => element.$type === "bpmndi:BPMNEdge",
+  ) as MutableEdge[] | undefined;
+  if (!edges?.length) return xml;
+
+  const mutableModdle = moddle as unknown as {
+    create(type: string, properties: Record<string, unknown>): unknown;
+    toXML(element: unknown, options: { format: boolean }): Promise<{ xml: string }>;
+  };
+  let changed = false;
+  for (const edge of edges) {
+    const name = edge.bpmnElement?.name?.trim();
+    if (!name || !edge.waypoint?.length) continue;
+    const bounds = getBpmnEdgeLabelBounds(name, edge.waypoint);
+    if (
+      edge.label?.bounds?.x === bounds.x &&
+      edge.label.bounds.y === bounds.y &&
+      edge.label.bounds.width === bounds.width &&
+      edge.label.bounds.height === bounds.height
+    ) {
+      continue;
+    }
+    const labelElement = edge.label ??
+      mutableModdle.create("bpmndi:BPMNLabel", {}) as NonNullable<MutableEdge["label"]>;
+    edge.label = labelElement;
+    labelElement.bounds = mutableModdle.create("dc:Bounds", bounds) as ShapeBounds;
+    changed = true;
+  }
+  if (!changed) return xml;
+  try {
+    return cleanAssistantXml((await mutableModdle.toXML(rootElement, { format: true })).xml);
   } catch {
     return xml;
   }
@@ -889,7 +1113,21 @@ export async function correctStraightMainAxisWaypoints(xml: string): Promise<str
       .filter((element) => element.$type !== "bpmn:SequenceFlow" && element.id)
       .map((element) => [element.id as string, element] as const),
   );
+  const laneIdByNodeId = new Map<string, string>();
+  for (const lane of (process as MutableBpmnElement & {
+    laneSets?: Array<{
+      lanes?: Array<MutableBpmnElement & {
+        flowNodeRef?: Array<{ id?: string } | string>;
+      }>;
+    }>;
+  }).laneSets?.flatMap((laneSet) => laneSet.lanes ?? []) ?? []) {
+    for (const reference of lane.flowNodeRef ?? []) {
+      const id = typeof reference === "string" ? reference : reference.id;
+      if (id && lane.id && !laneIdByNodeId.has(id)) laneIdByNodeId.set(id, lane.id);
+    }
+  }
   const boundsByNodeId = new Map<string, ShapeBounds>();
+  const boundsByShapeElementId = new Map<string, ShapeBounds>();
   let changed = false;
   for (const shape of planeElements.filter(
     (element) => element.$type === "bpmndi:BPMNShape",
@@ -900,10 +1138,19 @@ export async function correctStraightMainAxisWaypoints(xml: string): Promise<str
     };
     const nodeId = shapeData.bpmnElement?.id;
     const bounds = shapeData.bounds;
-    if (!nodeId || !nodesById.has(nodeId) || !bounds ||
+    if (!nodeId || !bounds ||
       !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
       continue;
     }
+
+    const serializedBounds = {
+      x: bounds.x!,
+      y: bounds.y!,
+      width: Number.isFinite(bounds.width) && bounds.width! > 0 ? bounds.width! : 0,
+      height: Number.isFinite(bounds.height) && bounds.height! > 0 ? bounds.height! : 0,
+    };
+    boundsByShapeElementId.set(nodeId, serializedBounds);
+    if (!nodesById.has(nodeId)) continue;
 
     const isGateway = isGatewayNode(nodesById.get(nodeId)?.$type, nodeId);
     const width = Number.isFinite(bounds.width) && bounds.width! > 0
@@ -990,32 +1237,17 @@ export async function correctStraightMainAxisWaypoints(xml: string): Promise<str
 
     let nextWaypoints: BpmnPoint[] = [sourcePoint, targetPoint];
     if (corridorBlocked) {
-      const minY = Math.min(...unrelatedShapes.map(([, bounds]) => bounds.y));
-      const maxBottom = Math.max(
-        ...unrelatedShapes.map(([, bounds]) => bounds.y + bounds.height),
+      const sourceLaneId = sourceId ? laneIdByNodeId.get(sourceId) : undefined;
+      const targetLaneId = targetId ? laneIdByNodeId.get(targetId) : undefined;
+      const laneBounds = sourceLaneId && sourceLaneId === targetLaneId
+        ? boundsByShapeElementId.get(sourceLaneId)
+        : undefined;
+      nextWaypoints = routeBetweenShapes(
+        sourceBounds,
+        targetBounds,
+        [...boundsByNodeId.values()],
+        { laneBounds },
       );
-      const laneYs = [Math.max(0, minY - 24), maxBottom + 24];
-      const clearLane = laneYs.find((laneY) => {
-        if (laneY === sourceCenterY) return false;
-        const route = [
-          sourcePoint,
-          { x: startX, y: laneY },
-          { x: targetPointX, y: laneY },
-          targetPoint,
-        ];
-        return unrelatedShapes.every(([, bounds]) =>
-          route.slice(1).every((point, index) =>
-            !segmentIntersectsBounds(route[index], point, bounds),
-          ),
-        );
-      });
-      if (clearLane === undefined) continue;
-      nextWaypoints = [
-        sourcePoint,
-        { x: startX, y: clearLane },
-        { x: targetPointX, y: clearLane },
-        targetPoint,
-      ];
     }
 
     const currentWaypoints = edge.waypoint ?? [];

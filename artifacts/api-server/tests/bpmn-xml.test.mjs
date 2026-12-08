@@ -13,6 +13,7 @@ import {
   hasBpmnLabelsInWrongLanguage,
   isCompleteBpmnXml,
   normalizeBpmnLaneAndPoolBounds,
+  positionBpmnEdgeLabels,
   stripBpmnDiagramSection,
   validateBpmnXml,
 } from "../src/lib/bpmn-xml.ts";
@@ -48,6 +49,7 @@ test("BPMN generation prompt keeps only logical XML and limits the diagram size"
   assert.match(routeSource, /два или более разных действующих лица/);
   assert.match(routeSource, /Не своди разные роли в один плоский процесс/);
   assert.match(routeSource, /не задавай name и не добавляй авто-подписи/);
+  assert.match(routeSource, /Не добавляй gateway только ради слияния/);
   assert.match(routeSource, /Не создавай BPMNDiagram, BPMNPlane, BPMNShape, BPMNEdge/);
   assert.match(routeSource, /строго 8–15 ключевых бизнес-задач/);
   assert.match(routeSource, /не более 5 шлюзов/);
@@ -81,6 +83,7 @@ test("rebuilds lanes, participant bounds, and sequence-flow edges from logical B
   id="Definitions_Lanes" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:collaboration id="Collaboration_Lanes">
     <bpmn:participant id="Participant_Lanes" name="Process" processRef="Process_Lanes" />
+    <bpmn:participant id="Participant_Ops" name="Operations" processRef="Process_Ops" />
   </bpmn:collaboration>
   <bpmn:process id="Process_Lanes">
     <bpmn:laneSet id="LaneSet_Lanes">
@@ -95,10 +98,22 @@ test("rebuilds lanes, participant bounds, and sequence-flow edges from logical B
     <bpmn:sequenceFlow id="Flow_Lanes_2" sourceRef="Task_Customer" targetRef="Task_System" />
     <bpmn:sequenceFlow id="Flow_Lanes_3" sourceRef="Task_System" targetRef="End_Lanes" />
   </bpmn:process>
+  <bpmn:process id="Process_Ops">
+    <bpmn:laneSet id="LaneSet_Ops">
+      <bpmn:lane id="Lane_Ops" name="Operations"><bpmn:flowNodeRef>Start_Ops</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_Ops</bpmn:flowNodeRef><bpmn:flowNodeRef>End_Ops</bpmn:flowNodeRef></bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Ops" name="Start" />
+    <bpmn:userTask id="Task_Ops" name="Review request" />
+    <bpmn:endEvent id="End_Ops" name="End" />
+    <bpmn:sequenceFlow id="Flow_Ops_1" sourceRef="Start_Ops" targetRef="Task_Ops" />
+    <bpmn:sequenceFlow id="Flow_Ops_2" sourceRef="Task_Ops" targetRef="End_Ops" />
+  </bpmn:process>
 </bpmn:definitions>`;
 
   const rebuilt = await buildBpmnDiagramFromStructure(logical);
-  const normalized = await normalizeBpmnLaneAndPoolBounds(rebuilt);
+  const normalized = await positionBpmnEdgeLabels(
+    await normalizeBpmnLaneAndPoolBounds(rebuilt),
+  );
   assert.equal(await isCompleteBpmnXml(normalized), true);
   const { rootElement } = await new BpmnModdle().fromXML(normalized);
   const diagram = rootElement.diagrams.find((element) => element.$type === "bpmndi:BPMNDiagram");
@@ -111,12 +126,116 @@ test("rebuilds lanes, participant bounds, and sequence-flow edges from logical B
     planeElements.filter((element) => element.$type === "bpmndi:BPMNEdge")
       .map((element) => element.bpmnElement.id),
   );
-  for (const id of ["Start_Lanes", "Task_Customer", "Task_System", "End_Lanes", "Lane_Customer", "Lane_System", "Participant_Lanes"]) {
+  for (const id of [
+    "Start_Lanes", "Task_Customer", "Task_System", "End_Lanes",
+    "Lane_Customer", "Lane_System", "Participant_Lanes",
+    "Start_Ops", "Task_Ops", "End_Ops", "Lane_Ops", "Participant_Ops",
+  ]) {
     assert.ok(shapeIds.has(id), `expected a shape for ${id}`);
   }
-  for (const id of ["Flow_Lanes_1", "Flow_Lanes_2", "Flow_Lanes_3"]) {
+  for (const id of [
+    "Flow_Lanes_1", "Flow_Lanes_2", "Flow_Lanes_3", "Flow_Ops_1", "Flow_Ops_2",
+  ]) {
     assert.ok(edgeIds.has(id), `expected an edge for ${id}`);
   }
+
+  const shapesById = new Map(
+    planeElements.filter((element) => element.$type === "bpmndi:BPMNShape")
+      .map((element) => [element.bpmnElement.id, element.bounds]),
+  );
+  const expectedRight = Math.max(
+    ...["Start_Lanes", "Task_Customer", "Task_System", "End_Lanes", "Start_Ops", "Task_Ops", "End_Ops"]
+      .map((id) => shapesById.get(id).x + shapesById.get(id).width),
+  ) + 120;
+  for (const id of [
+    "Lane_Customer", "Lane_System", "Participant_Lanes", "Lane_Ops", "Participant_Ops",
+  ]) {
+    assert.equal(shapesById.get(id).x, 160);
+    assert.equal(shapesById.get(id).x + shapesById.get(id).width, expectedRight);
+  }
+});
+
+test("spaces tasks by 140px, keeps detours inside branch lanes, and positions flow labels", async () => {
+  const logical = `<bpmn:definitions
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_Branch" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:collaboration id="Collaboration_Branch">
+    <bpmn:participant id="Participant_Branch" name="Branching process" processRef="Process_Branch" />
+  </bpmn:collaboration>
+  <bpmn:process id="Process_Branch">
+    <bpmn:laneSet id="LaneSet_Branch">
+      <bpmn:lane id="Lane_Branch" name="Operator">
+        <bpmn:flowNodeRef>Start_Branch</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_First</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Split</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Left</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Right</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Shared</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Branch</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Branch" name="Start" />
+    <bpmn:userTask id="Task_First" name="Prepare request" />
+    <bpmn:exclusiveGateway id="Gateway_Split" name="Choose route?" />
+    <bpmn:serviceTask id="Task_Left" name="Process option A" />
+    <bpmn:serviceTask id="Task_Right" name="Process option B" />
+    <bpmn:userTask id="Task_Shared" name="Finalize request" />
+    <bpmn:endEvent id="End_Branch" name="End" />
+    <bpmn:sequenceFlow id="Flow_Branch_1" sourceRef="Start_Branch" targetRef="Task_First" />
+    <bpmn:sequenceFlow id="Flow_Branch_2" sourceRef="Task_First" targetRef="Gateway_Split" />
+    <bpmn:sequenceFlow id="Flow_Branch_A" name="Option A" sourceRef="Gateway_Split" targetRef="Task_Left" />
+    <bpmn:sequenceFlow id="Flow_Branch_B" name="Option B" sourceRef="Gateway_Split" targetRef="Task_Right" />
+    <bpmn:sequenceFlow id="Flow_Branch_C" sourceRef="Task_Left" targetRef="Task_Shared" />
+    <bpmn:sequenceFlow id="Flow_Branch_D" sourceRef="Task_Right" targetRef="Task_Shared" />
+    <bpmn:sequenceFlow id="Flow_Branch_3" sourceRef="Task_Shared" targetRef="End_Branch" />
+  </bpmn:process>
+</bpmn:definitions>`;
+
+  let output = await buildBpmnDiagramFromStructure(logical);
+  output = await normalizeBpmnLaneAndPoolBounds(output);
+  output = await correctStraightMainAxisWaypoints(output);
+  output = await positionBpmnEdgeLabels(output);
+  const { rootElement } = await new BpmnModdle().fromXML(output);
+  const plane = rootElement.diagrams.find((item) => item.$type === "bpmndi:BPMNDiagram").plane;
+  const planeElements = plane.planeElement;
+  const shapesById = new Map(
+    planeElements.filter((item) => item.$type === "bpmndi:BPMNShape")
+      .map((item) => [item.bpmnElement.id, item.bounds]),
+  );
+  const lane = shapesById.get("Lane_Branch");
+  const pool = shapesById.get("Participant_Branch");
+  assert.equal(lane.x, 160);
+  assert.ok(lane.height >= 220);
+
+  const columnNodes = [
+    "Start_Branch", "Task_First", "Gateway_Split", "Task_Left",
+    "Task_Right", "Task_Shared", "End_Branch",
+  ]
+    .map((id) => shapesById.get(id))
+    .sort((left, right) => left.x - right.x);
+  for (let index = 1; index < columnNodes.length; index += 1) {
+    assert.equal(
+      columnNodes[index].x - (columnNodes[index - 1].x + columnNodes[index - 1].width),
+      140,
+    );
+  }
+
+  const edges = planeElements.filter((item) => item.$type === "bpmndi:BPMNEdge");
+  for (const edge of edges) {
+    assert.ok(edge.waypoint.every((point) => point.y > pool.y + 15));
+  }
+  const bypass = edges.find((edge) => edge.bpmnElement.id === "Flow_Branch_B");
+  assert.ok(bypass.waypoint.some((point) => point.y !== bypass.waypoint[0].y));
+  const labeled = edges.find((edge) => edge.bpmnElement.id === "Flow_Branch_A");
+  assert.ok(labeled.label?.bounds);
+  const horizontalY = labeled.waypoint.find((point, index) =>
+    index > 0 && point.y === labeled.waypoint[index - 1].y,
+  )?.y;
+  assert.equal(labeled.label.bounds.y, horizontalY - 18);
+  assert.equal((await validateBpmnXml(output)).valid, true);
 });
 
 function straightMainAxisPairXml(
@@ -360,26 +479,19 @@ test("sizes multi-step BPMN lanes for branch extents and recalculates pool width
   assert.equal(participantBounds.y, firstLaneBounds.y);
   assert.equal(participantBounds.width, Math.max(firstLaneBounds.width, secondLaneBounds.width));
   assert.equal(participantBounds.y + participantBounds.height, secondLaneBounds.y + secondLaneBounds.height);
-  for (const lane of lanes) {
-    const laneRight = Math.max(...lane.flowNodeRef.map((reference) => {
-      const bounds = boundsFor(reference.id);
-      return bounds.x + bounds.width;
-    }));
-    const laneBounds = boundsFor(lane.id);
-    assert.equal(
-      laneBounds.width,
-      laneRight + 150 - laneBounds.x,
-      "each lane should retain a 150px right margin after its last flow node",
-    );
-  }
   const processRight = Math.max(...names.map((id) => {
     const bounds = boundsFor(id);
     return bounds.x + bounds.width;
   }));
+  for (const lane of lanes) {
+    const laneBounds = boundsFor(lane.id);
+    assert.equal(laneBounds.x, 160);
+    assert.equal(laneBounds.x + laneBounds.width, processRight + 120);
+  }
   assert.equal(
-    participantBounds.width,
-    processRight + 150 - participantBounds.x,
-    "the pool should extend 150px past the rightmost process element",
+    participantBounds.x + participantBounds.width,
+    processRight + 120,
+    "the pool should extend 120px past the rightmost process element",
   );
 
   const crossFlowEdge = plane.planeElement.find(
@@ -690,8 +802,8 @@ test("routes a blocked main-axis flow around an intervening BPMNShape", async ()
     edge.waypoint.map(({ x, y }) => ({ x, y })),
     [
       { x: 290, y: 119 },
-      { x: 290, y: 70 },
-      { x: 368, y: 70 },
+      { x: 290, y: 164 },
+      { x: 368, y: 164 },
       { x: 368, y: 119 },
     ],
   );

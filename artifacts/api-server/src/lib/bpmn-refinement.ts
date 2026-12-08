@@ -48,7 +48,6 @@ export function hasValidGatewayStructure(graph: RefinementGraph): boolean {
     if(node.type==="end"&&(inCount===0||outCount!==0))return false;
     if((node.type==="userTask"||node.type==="serviceTask"||node.type==="intermediateEvent"||node.type==="gateway")&&
       (inCount===0||outCount===0))return false;
-    if ((node.type==="userTask"||node.type==="serviceTask")&&inCount>1) return false;
     if (node.type==="gateway"&&(node.gatewayType??"exclusive")!=="parallel"&&inCount>1&&outCount!==1) return false;
     if (node.type==="gateway"&&(node.gatewayType??"exclusive")==="parallel"&&
       !((inCount===1&&outCount>=2)||(inCount>=2&&outCount===1))) return false;

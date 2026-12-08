@@ -9,6 +9,7 @@ import {
   ensureBpmnElementLabels,
   buildBpmnDiagramFromStructure,
   normalizeBpmnLaneAndPoolBounds,
+  positionBpmnEdgeLabels,
   stripBpmnDiagramSection,
   validateBpmnXml,
 } from "../lib/bpmn-xml";
@@ -37,7 +38,7 @@ const BPMN_XML_SYSTEM_PROMPT = `Ты — эксперт по BPMN 2.0 и ком�
 - Запрещены generic bpmn:Task и любые другие типы задач, кроме bpmn:UserTask и bpmn:ServiceTask. Не пропускай классификацию ни для одной задачи.
 
 BPMN СТРУКТУРНАЯ ВАЛИДАЦИЯ — ОБЯЗАТЕЛЬНО проверь граф до вывода XML:
-1. XOR MERGE альтернативных потоков. Если два или более альтернативных пути сходятся перед одной задачей, не подключай их напрямую к задаче. Сведи все альтернативы в один сходящийся Exclusive Gateway (XOR Merge), затем проведи ровно один sequenceFlow из этого шлюза в задачу. Не используй для этого Parallel Gateway.
+1. СЛИЯНИЕ АЛЬТЕРНАТИВ: если два или более альтернативных пути сходятся перед одной задачей, направляй все входящие sequenceFlow прямо в задачу. Не добавляй gateway только ради слияния. Используй gateway лишь там, где он нужен для реальной развилки или BPMN-синхронизации.
 2. AND BALANCE параллельных потоков. Для каждого расходящегося Parallel Gateway создай один соответствующий сходящийся Parallel Gateway. Каждая ветка, запущенная этим split-шлюзом, обязана прийти в этот join-шлюз; запрещено обходить его, завершать ветку раньше него, направлять ветку в XOR Merge или смешивать с альтернативными потоками. После синхронизации продолжай процесс одной исходящей веткой. Проверь соответствие входящих веток и шлюза-соединения.
 3. Защита от тупиков и циклов. У каждой Task и каждого Gateway должен быть минимум один входящий и один исходящий sequenceFlow. Исключения относятся только к Start Event (нет входящих потоков) и End Event (нет исходящих потоков). Каждый узел должен быть достижим от Start Event и иметь путь к End Event. Не создавай изолированные бесконечные циклы: у каждого цикла должен быть явный выход, ведущий к конечному событию.
 4. Проверка токенов. Проследи путь от Start Event до End Event по правилам BPMN: XOR выбирает ровно одну ветку, Parallel split активирует все ветки, Parallel join ждёт их все. Не допускай веток, которые зависают, повторно синхронизируют один токен или приводят к тупику.
@@ -126,7 +127,8 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
       const laidOutXml = await buildBpmnDiagramFromStructure(labeledXml);
       const laneSizedXml = await normalizeBpmnLaneAndPoolBounds(laidOutXml);
       const relabeledLaneXml = await ensureBpmnElementLabels(laneSizedXml, sourceLanguage);
-      const xml = await correctStraightMainAxisWaypoints(relabeledLaneXml);
+      const correctedXml = await correctStraightMainAxisWaypoints(relabeledLaneXml);
+      const xml = await positionBpmnEdgeLabels(correctedXml);
       const validation = await validateBpmnXml(xml, sourceLanguage);
       for (const warning of validation.warnings ?? []) {
         req.log.warn({ model, phase, geometryWarning: warning }, "BPMN XML validation warning");

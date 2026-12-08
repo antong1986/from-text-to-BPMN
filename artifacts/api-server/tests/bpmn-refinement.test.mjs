@@ -82,7 +82,7 @@ test('accepts parallel branches only when every branch meets at one balanced par
   assert.equal(getRefinementIssue(original,unbalanced),'invalid-gateway-structure');
 });
 
-test('rejects alternative flows that connect directly to one task', () => {
+test('accepts alternative flows that connect directly to one task without a merge gateway', () => {
   const original = {
     nodes:[{id:'start',type:'start',name:'Start'},{id:'end',type:'end',name:'End'}],
     edges:[{from:'start',to:'end'}],
@@ -105,7 +105,7 @@ test('rejects alternative flows that connect directly to one task', () => {
       {from:'shared',to:'end'},
     ],
   };
-  assert.equal(getRefinementIssue(original,graph),'invalid-gateway-structure');
+  assert.equal(getRefinementIssue(original,graph),null);
 });
 
 test('rejects task dead ends and nodes that cannot reach a process end', () => {
