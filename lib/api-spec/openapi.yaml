@@ -732,6 +732,7 @@ components:
         description:
           type: string
           minLength: 1
+          maxLength: 100000
       required: [description]
     BpmnXmlGenerateInput:
       type: object
@@ -739,7 +740,7 @@ components:
         textPrompt:
           type: string
           minLength: 1
-          maxLength: 60000
+          maxLength: 100000
       required: [textPrompt]
     BpmnXmlGenerateResponse:
       type: string
@@ -847,6 +848,7 @@ components:
       properties:
         description:
           type: string
+          maxLength: 100000
       required: [description]
     BpmnSelectionEditInput:
       type: object

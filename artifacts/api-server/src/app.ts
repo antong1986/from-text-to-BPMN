@@ -50,7 +50,7 @@ app.use(
   "/api/payment/webhook-lemonsqueezy",
   express.raw({ type: "application/json", limit: "1mb" }),
 );
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 app.get("/", (_req, res) => {
@@ -72,7 +72,7 @@ app.use("/api", router);
 
 const handleBodyError: ErrorRequestHandler = (error, _req, res, next) => {
   if (error?.type === "entity.too.large") {
-    res.status(413).json({ error: "Описание слишком большое: запрос должен быть не больше 1 МБ. Разделите процесс на части." });
+    res.status(413).json({ error: "Описание слишком большое: запрос должен быть не больше 10 МБ. Разделите процесс на части." });
     return;
   }
   next(error);

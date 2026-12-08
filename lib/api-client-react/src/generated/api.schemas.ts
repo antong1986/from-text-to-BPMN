@@ -28,14 +28,17 @@ export interface HealthStatus {
 }
 
 export interface BpmnGenerateInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 100000
+     */
   description: string;
 }
 
 export interface BpmnXmlGenerateInput {
   /**
      * @minLength 1
-     * @maxLength 60000
+     * @maxLength 100000
      */
   textPrompt: string;
 }
@@ -132,6 +135,7 @@ export interface BpmnGenerateResponse {
 }
 
 export interface DocumentUploadResponse {
+  /** @maxLength 100000 */
   description: string;
 }
 

@@ -44,10 +44,16 @@ test("BPMN generation prompt preserves all detected roles and keeps merge gatewa
   const routeSource = readFileSync(new URL("../src/routes/bpmn.ts", import.meta.url), "utf8");
   assert.match(routeSource, /проанализируй весь документ, включая заголовки, шаги, скобки/);
   assert.match(routeSource, /два или более разных действующих лица/);
-  assert.match(routeSource, /12–18 и более элементах/);
+  assert.match(routeSource, /Не своди разные роли в один плоский процесс/);
   assert.match(routeSource, /не задавай name и не добавляй авто-подписи/);
   assert.match(routeSource, /запасом не менее 40 px сверху и снизу/);
   assert.match(routeSource, /плюс 150 px/);
+  assert.match(routeSource, /АГРЕГАЦИЯ ДЛЯ ДЛИННЫХ СПЕЦИФИКАЦИЙ/);
+  assert.match(routeSource, /оптимально 10–18 значимых шагов/);
+  assert.match(routeSource, /max_tokens: 6_000/);
+  assert.match(routeSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 120_000/);
+  assert.match(routeSource, /OPENROUTER_TOTAL_TIMEOUT_MS = 120_000/);
+  assert.match(routeSource, /MAX_PROMPT_LENGTH = 100_000/);
 });
 
 function straightMainAxisPairXml(

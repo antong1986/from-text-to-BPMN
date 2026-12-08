@@ -9,7 +9,7 @@
 export interface BpmnXmlGenerateInput {
   /**
      * @minLength 1
-     * @maxLength 60000
+     * @maxLength 100000
      */
   textPrompt: string;
 }

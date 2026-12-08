@@ -24,10 +24,11 @@ test('extracts paragraph and table text from DOCX', async () => {
 });
 
 test('returns the full TXT content without truncating it', async () => {
-  const input = `${'Шаг процесса. '.repeat(4_000)}Ключевое требование в конце документа.`;
+  const input = `${'Шаг процесса. '.repeat(8_000)}Ключевое требование в конце документа.`;
   const result = await extractDocumentText(Buffer.from(input), 'txt');
   assert.equal(result, input);
   assert.match(result, /Ключевое требование в конце документа\.$/);
+  assert.ok(result.length > 100_000);
 });
 
 test('rejects unsupported, unreadable, and malformed document input', async () => {

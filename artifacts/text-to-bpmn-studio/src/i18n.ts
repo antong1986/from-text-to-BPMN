@@ -33,6 +33,7 @@ export interface StudioCopy {
   loginWithGoogle: string;
   modelBuildingProgress: string;
   documentBuildingProgress: string;
+  largeDocumentNotice: string;
   generationError: string;
   refinementErrorFallback: string;
   documentErrorFallback: string;
@@ -209,6 +210,7 @@ const english: StudioCopy = {
   loginWithGoogle: 'Sign in with Google',
   modelBuildingProgress: 'The model is building the diagram. Please keep this page open.',
   documentBuildingProgress: 'Extracting text and building the diagram…',
+  largeDocumentNotice: 'Large document — analysis and diagram generation may take 30–60 seconds.',
   generationError: 'Could not build the diagram. The model may be busy. Please try again later.',
   refinementErrorFallback: 'Could not update the diagram. The original diagram is preserved. Please clarify your response and try again.',
   documentErrorFallback: 'Could not import the document. Check the file format and try again.',
@@ -389,6 +391,7 @@ const russian: StudioCopy = {
   loginWithGoogle: 'Войти через Google',
   modelBuildingProgress: 'Модель строит диаграмму. Пожалуйста, не закрывайте страницу.',
   documentBuildingProgress: 'Извлекаю текст и строю диаграмму…',
+  largeDocumentNotice: 'Большой документ — анализ и построение схемы может занять 30–60 секунд.',
   generationError: 'Не удалось построить диаграмму. Возможно, модель перегружена. Попробуйте позже.',
   refinementErrorFallback: 'Не удалось обновить диаграмму. Исходная схема сохранена — попробуйте уточнить ответ ещё раз.',
   documentErrorFallback: 'Не удалось импортировать документ. Проверьте формат файла и попробуйте ещё раз.',
@@ -673,7 +676,7 @@ const errorPairs: Array<[string, string]> = [
   ['Model response must be a JSON object.', 'Ответ модели должен быть JSON-объектом.'],
   ['Missing nodes or edges.', 'В графе отсутствуют узлы или связи.'],
   ['A non-empty description is required.', 'Введите описание процесса.'],
-  ['The description must contain between 1 and 60000 characters.', 'Описание должно содержать от 1 до 60 000 символов.'],
+  ['The description must contain between 1 and 100000 characters.', 'Описание должно содержать от 1 до 100 000 символов.'],
   ['Retry limit exceeded', 'Превышено число повторных попыток.'],
   ['Отсутствует тег definitions', 'The definitions tag is missing.'],
   ['Не найден блок BPMNDiagram', 'The BPMNDiagram block was not found.'],

@@ -556,8 +556,14 @@ function StudioApp(){
     setIsReplyPending(false);
     setIsDocumentUploading(true);setAiError('');
     try{
+      const extension=file.name.split('.').pop()?.toLowerCase();
+      if(extension==='md'||extension==='txt'){
+        const importedText=(await file.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+        if(importedText.length>100000)throw new Error('textPrompt must contain between 1 and 100000 characters.');
+      }
       const result=await uploadDocument.mutateAsync({data:{file}});
       if(requestId!==uploadRequestId.current)return;
+      if(result.description.length>100000)throw new Error('textPrompt must contain between 1 and 100000 characters.');
       setUserInput(result.description);
       setChatMessages([]);setRollbackSnapshot(null);
       setIsValidated(false);
@@ -817,7 +823,7 @@ function StudioApp(){
           }}/>
         </div>
         <div className={`description-wrap${busy?' is-generating':''}`} aria-busy={busy} data-testid="description-loading-state">
-          <textarea className={`description${busy?' is-blurred':''}`} value={userInput} onChange={e=>setUserInput(e.target.value)} placeholder={copy.descriptionPlaceholder} disabled={isDocumentUploading||busy} data-testid="input-process-description" aria-label={copy.descriptionAria}/>
+          <textarea className={`description${busy?' is-blurred':''}`} value={userInput} onChange={e=>setUserInput(e.target.value)} placeholder={copy.descriptionPlaceholder} maxLength={100000} disabled={isDocumentUploading||busy} data-testid="input-process-description" aria-label={copy.descriptionAria}/>
           {busy&&<span className="description-loader" role="status" aria-label={copy.designingAria}>
             <span className="spin description-spinner" aria-hidden="true"/>
           </span>}
@@ -834,6 +840,7 @@ function StudioApp(){
           </button>
           {needsGoogleLoginForGenerate&&<span className="generate-tooltip" id="generate-login-tooltip" role="tooltip">{copy.loginWithGoogle}</span>}
         </div>
+        {userInput.length > 10000&&<p className="generation-progress" role="note" data-testid="status-large-document">{copy.largeDocumentNotice}</p>}
         {busy&&<p className="generation-progress" role="status">{copy.modelBuildingProgress}</p>}
         {isDocumentUploading&&<p className="generation-progress" role="status" data-testid="status-document-upload">{copy.documentBuildingProgress}</p>}
         {aiError&&<div className="error-box" role="alert" data-testid="status-generation-error">{localizeKnownError(aiError,language)}</div>}

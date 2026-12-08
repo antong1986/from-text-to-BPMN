@@ -7,5 +7,6 @@
  */
 
 export interface DocumentUploadResponse {
+  /** @maxLength 100000 */
   description: string;
 }

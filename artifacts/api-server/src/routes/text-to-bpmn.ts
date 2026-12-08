@@ -70,6 +70,7 @@ const DEFAULT_AI_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta/openai";
 const DEFAULT_AI_MODEL_NAME = "gemini-3.6-flash";
 const MAX_TOKENS = 16384;
+const MAX_PROCESS_TEXT_LENGTH = 100_000;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const FALLBACK_AI_MODEL_NAME = "google/gemini-3.8-flash";
@@ -496,7 +497,18 @@ function receiveDocument(req:Request,res:import("express").Response,next:import(
 router.post("/generate", checkBPMNLimits, async (req, res): Promise<void> => {
   const input = GenerateBpmnBody.safeParse(req.body);
   if (!input.success) {
-    res.status(400).json({ error: "A non-empty description is required." });
+    const isTooLong = input.error.issues.some((issue) => issue.code === "too_big");
+    res.status(400).json({
+      error: isTooLong
+        ? `textPrompt must contain between 1 and ${MAX_PROCESS_TEXT_LENGTH} characters.`
+        : "A non-empty description is required.",
+    });
+    return;
+  }
+  if (input.data.description.length > MAX_PROCESS_TEXT_LENGTH) {
+    res.status(400).json({
+      error:`textPrompt must contain between 1 and ${MAX_PROCESS_TEXT_LENGTH} characters.`,
+    });
     return;
   }
 
@@ -533,6 +545,13 @@ router.post("/upload-document",receiveDocument,async(req,res):Promise<void> => {
       error:error instanceof Error && error.message === "The document does not contain readable text."
         ? "В документе не найден читаемый текст."
         : "Не удалось прочитать документ. Проверьте формат и целостность файла.",
+    });
+    return;
+  }
+
+  if(description.length > MAX_PROCESS_TEXT_LENGTH) {
+    res.status(413).json({
+      error:`textPrompt must contain between 1 and ${MAX_PROCESS_TEXT_LENGTH} characters.`,
     });
     return;
   }

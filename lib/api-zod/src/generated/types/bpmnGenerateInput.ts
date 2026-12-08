@@ -7,6 +7,9 @@
  */
 
 export interface BpmnGenerateInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 100000
+     */
   description: string;
 }

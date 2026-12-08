@@ -45,11 +45,12 @@ export const HealthCheckResponse = zod.object({
 /**
  * @summary Generate a BPMN graph from a process description
  */
+export const generateBpmnBodyDescriptionMax = 100000;
 
 
 
 export const GenerateBpmnBody = zod.object({
-  "description": zod.string().min(1)
+  "description": zod.string().min(1).max(generateBpmnBodyDescriptionMax)
 })
 
 export const GenerateBpmnResponse = zod.object({
@@ -73,7 +74,7 @@ export const GenerateBpmnResponse = zod.object({
 /**
  * @summary Generate a BPMN 2.0 XML document through OpenRouter
  */
-export const generateBpmnXmlBodyTextPromptMax = 60000;
+export const generateBpmnXmlBodyTextPromptMax = 100000;
 
 
 
@@ -118,8 +119,12 @@ export const UploadDocumentBody = zod.object({
   "file": zod.instanceof(Blob)
 })
 
+export const uploadDocumentResponseDescriptionMax = 100000;
+
+
+
 export const UploadDocumentResponse = zod.object({
-  "description": zod.string()
+  "description": zod.string().max(uploadDocumentResponseDescriptionMax)
 })
 
 

@@ -12,6 +12,14 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("ru").brandCaption, "Студия процессов");
   assert.equal(getUiText("en").generateDiagram, "Generate diagram");
   assert.equal(getUiText("ru").generateDiagram, "Сгенерировать диаграмму");
+  assert.equal(
+    getUiText("en").largeDocumentNotice,
+    "Large document — analysis and diagram generation may take 30–60 seconds.",
+  );
+  assert.equal(
+    getUiText("ru").largeDocumentNotice,
+    "Большой документ — анализ и построение схемы может занять 30–60 секунд.",
+  );
   assert.equal(getUiText("en").chatEmptyFirstLine, "Questions and suggestions about");
   assert.equal(getUiText("en").chatEmptySecondLine, "the generated diagram will appear here");
   assert.equal(getUiText("en").payInRublesSbp, "Pay with SBP · 1000 ₽");
