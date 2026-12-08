@@ -135,10 +135,14 @@ export interface StudioCopy {
   cjmDownloadCsv: string;
   cjmDownloadPng: string;
   cjmDownloadingPng: string;
+  cjmDownloadSvg: string;
+  cjmDownloadingSvg: string;
   cjmExportMarkdownTitle: string;
   cjmExportCsvTitle: string;
   cjmExportPngTitle: string;
   cjmExportPngError: string;
+  cjmExportSvgTitle: string;
+  cjmExportSvgError: string;
   close: string;
   tasks: string;
   gateways: string;
@@ -310,10 +314,14 @@ const english: StudioCopy = {
   cjmDownloadCsv: 'Download CSV (.csv)',
   cjmDownloadPng: 'Download PNG (2x)',
   cjmDownloadingPng: 'Preparing PNG…',
+  cjmDownloadSvg: 'Download SVG',
+  cjmDownloadingSvg: 'Preparing SVG…',
   cjmExportMarkdownTitle: 'Export journey as Markdown',
   cjmExportCsvTitle: 'Export journey as CSV',
   cjmExportPngTitle: 'Export the complete journey map as a high-resolution image',
   cjmExportPngError: 'Could not export the journey map as a PNG image.',
+  cjmExportSvgTitle: 'Export the complete journey map as a vector image',
+  cjmExportSvgError: 'Could not export the journey map as an SVG image.',
   close: 'Close',
   tasks: 'Tasks',
   gateways: 'Gateways',
@@ -485,10 +493,14 @@ const russian: StudioCopy = {
   cjmDownloadCsv: 'Скачать CSV (.csv)',
   cjmDownloadPng: 'Скачать PNG',
   cjmDownloadingPng: 'Подготовка PNG…',
+  cjmDownloadSvg: 'Скачать SVG',
+  cjmDownloadingSvg: 'Подготовка SVG…',
   cjmExportMarkdownTitle: 'Экспортировать карту в Markdown',
   cjmExportCsvTitle: 'Экспортировать карту в CSV',
   cjmExportPngTitle: 'Скачать всю карту пути в виде изображения высокого разрешения',
   cjmExportPngError: 'Не удалось экспортировать карту пути в PNG.',
+  cjmExportSvgTitle: 'Скачать всю карту пути в векторном формате',
+  cjmExportSvgError: 'Не удалось экспортировать карту пути в SVG.',
   close: 'Закрыть',
   tasks: 'Задачи',
   gateways: 'Шлюзы',

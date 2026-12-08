@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Download, X } from 'lucide-react';
-import { toPng } from 'html-to-image';
+import { toPng, toSvg } from 'html-to-image';
 import type { BpmnCjmResponse } from '@workspace/api-client-react';
 import type { Language, StudioCopy } from '../i18n';
 import { downloadFile } from '../utils/downloadFile';
@@ -33,7 +33,7 @@ function EmotionIndicator({ description, score, emoji, label, testId }: { descri
 
 export default function CjmDialog({ open, loading, error, data, language, copy, onOpenChange, onRetry }: Props) {
   const [exportError, setExportError] = useState('');
-  const [isPngExporting, setIsPngExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'png' | 'svg' | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const canExport = Boolean(data?.hasHumanPersona && data.persona && data.stages.length);
   const downloadMarkdown = () => {
@@ -48,13 +48,13 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
     try { downloadFile(buildCjmCsv(data, copy), 'text/csv;charset=UTF-8', 'customer-journey-map.csv'); }
     catch { setExportError(copy.cjmGenerationError); }
   };
-  const downloadPng = async () => {
+  const downloadImage = async (format: 'png' | 'svg') => {
     const capture = exportRef.current;
     const matrixScroll = capture?.querySelector<HTMLElement>('[data-testid="scroll-cjm-matrix"]');
     const matrix = capture?.querySelector<HTMLElement>('[data-testid="table-cjm-stages"]');
-    if (!capture || !matrixScroll || !matrix || !canExport || isPngExporting) return;
+    if (!capture || !matrixScroll || !matrix || !canExport || exportingFormat) return;
 
-    setIsPngExporting(true);
+    setExportingFormat(format);
     setExportError('');
     const originalCaptureStyles = {
       width: capture.style.width,
@@ -90,23 +90,29 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
       matrixScroll.style.overflowX = 'visible';
 
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      const image = await toPng(capture, {
-        pixelRatio: 2,
+      const imageOptions = {
         backgroundColor: '#ffffff',
         cacheBust: true,
         width: captureWidth,
         height: capture.scrollHeight,
-      });
+      };
+      const image = format === 'png'
+        ? await toPng(capture, { ...imageOptions, pixelRatio: 2 })
+        : await toSvg(capture, imageOptions);
       const imageBlob = await (await fetch(image)).blob();
-      downloadFile(imageBlob, 'image/png', 'customer-journey-map.png');
+      downloadFile(
+        imageBlob,
+        format === 'png' ? 'image/png' : 'image/svg+xml;charset=UTF-8',
+        `customer-journey-map.${format}`,
+      );
     } catch (cause) {
-      console.error('Could not export the Customer Journey Map as PNG.', cause);
-      setExportError(copy.cjmExportPngError);
+      console.error(`Could not export the Customer Journey Map as ${format.toUpperCase()}.`, cause);
+      setExportError(format === 'png' ? copy.cjmExportPngError : copy.cjmExportSvgError);
     } finally {
       Object.assign(capture.style, originalCaptureStyles);
       capture.classList.remove('cjm-exporting');
       Object.assign(matrixScroll.style, originalScrollStyles);
-      setIsPngExporting(false);
+      setExportingFormat(null);
     }
   };
   const rowDefinitions = [
@@ -141,8 +147,11 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
               <button type="button" onClick={downloadCsv} disabled={!canExport} title={copy.cjmExportCsvTitle} data-testid="button-download-cjm-csv">
                 <Download size={13} aria-hidden="true" />{copy.cjmDownloadCsv}
               </button>
-              <button type="button" onClick={() => void downloadPng()} disabled={!canExport || isPngExporting} title={copy.cjmExportPngTitle} data-testid="button-download-cjm-png">
-                <Download size={13} aria-hidden="true" />{isPngExporting ? copy.cjmDownloadingPng : copy.cjmDownloadPng}
+              <button type="button" onClick={() => void downloadImage('png')} disabled={!canExport || Boolean(exportingFormat)} title={copy.cjmExportPngTitle} data-testid="button-download-cjm-png">
+                <Download size={13} aria-hidden="true" />{exportingFormat === 'png' ? copy.cjmDownloadingPng : copy.cjmDownloadPng}
+              </button>
+              <button type="button" onClick={() => void downloadImage('svg')} disabled={!canExport || Boolean(exportingFormat)} title={copy.cjmExportSvgTitle} data-testid="button-download-cjm-svg">
+                <Download size={13} aria-hidden="true" />{exportingFormat === 'svg' ? copy.cjmDownloadingSvg : copy.cjmDownloadSvg}
               </button>
             </div>
           </div>
