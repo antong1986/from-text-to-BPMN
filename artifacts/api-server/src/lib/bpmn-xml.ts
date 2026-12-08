@@ -102,6 +102,27 @@ function fallbackFlowNodeLabel(
   return language === "ru" ? `Элемент процесса${suffix}` : `Process step${suffix}`;
 }
 
+function wrapBpmnLaneName(name: string): string {
+  if (name.includes("\n")) return name;
+  const normalized = name.trim().replace(/\s+/g, " ");
+  if (Array.from(normalized).length <= 22) return name;
+  const words = normalized.split(" ");
+  if (words.length < 2) return name;
+
+  let bestSplit = 1;
+  let bestDifference = Number.POSITIVE_INFINITY;
+  for (let index = 1; index < words.length; index += 1) {
+    const firstLine = words.slice(0, index).join(" ");
+    const secondLine = words.slice(index).join(" ");
+    const difference = Math.abs(Array.from(firstLine).length - Array.from(secondLine).length);
+    if (difference < bestDifference) {
+      bestSplit = index;
+      bestDifference = difference;
+    }
+  }
+  return `${words.slice(0, bestSplit).join(" ")}\n${words.slice(bestSplit).join(" ")}`;
+}
+
 /**
  * Give unnamed BPMN shapes a visible semantic label before validation/rendering.
  * bpmn-js saveSVG already exports names from the BPMN model; this prevents a
@@ -164,14 +185,24 @@ export async function ensureBpmnElementLabels(
     visited.add(value);
     const element = value as MutableBpmnElement;
     const type = element.$type ?? "";
-    if (type === "bpmn:Participant" && !element.name?.trim()) {
-      element.name = language === "ru" ? "Бизнес-процесс" : "Business process";
-      changed = true;
-    } else if (type === "bpmn:Lane" && !element.name?.trim()) {
-      const laneIndex = (typeCounts.get(type) ?? 0) + 1;
-      typeCounts.set(type, laneIndex);
-      element.name = language === "ru" ? `Дорожка ${laneIndex}` : `Lane ${laneIndex}`;
-      changed = true;
+    if (type === "bpmn:Participant" || type === "bpmn:Lane") {
+      if (!element.name?.trim()) {
+        if (type === "bpmn:Participant") {
+          element.name = language === "ru" ? "Бизнес-процесс" : "Business process";
+        } else {
+          const laneIndex = (typeCounts.get(type) ?? 0) + 1;
+          typeCounts.set(type, laneIndex);
+          element.name = language === "ru" ? `Дорожка ${laneIndex}` : `Lane ${laneIndex}`;
+        }
+        changed = true;
+      }
+      if (element.name) {
+        const wrappedName = wrapBpmnLaneName(element.name);
+        if (wrappedName !== element.name) {
+          element.name = wrappedName;
+          changed = true;
+        }
+      }
     } else if (type.endsWith("Gateway") && element.id && mergingGatewayIds.has(element.id)) {
       if (element.name !== undefined) {
         delete element.name;

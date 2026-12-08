@@ -341,6 +341,24 @@ test("fills missing task, gateway, pool, and lane names before SVG rendering", a
   assert.equal((await validateBpmnXml(labeledGateway)).valid, true);
 });
 
+test("wraps long participant and lane names at a word boundary", async () => {
+  const longName = "Продавец (ДБО нашего банка)";
+  const xml = validXml.replace(
+    '<bpmn:process id="Process_1" isExecutable="false">',
+    `<bpmn:collaboration id="Collaboration_Long_Name"><bpmn:participant id="Participant_Long_Name" name="${longName}" processRef="Process_1" /></bpmn:collaboration><bpmn:process id="Process_1" isExecutable="false"><bpmn:laneSet id="LaneSet_Long_Name"><bpmn:lane id="Lane_Long_Name" name="${longName}"><bpmn:flowNodeRef>Start_1</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_1</bpmn:flowNodeRef><bpmn:flowNodeRef>End_1</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>`,
+  );
+  const wrapped = await ensureBpmnElementLabels(xml, "ru");
+  const { rootElement } = await new BpmnModdle().fromXML(wrapped);
+  const collaboration = rootElement.rootElements.find(
+    (element) => element.$type === "bpmn:Collaboration",
+  );
+  const process = rootElement.rootElements.find(
+    (element) => element.$type === "bpmn:Process",
+  );
+  assert.equal(collaboration.participants[0].name, "Продавец (ДБО\nнашего банка)");
+  assert.equal(process.laneSets[0].lanes[0].name, "Продавец (ДБО\nнашего банка)");
+});
+
 test("keeps merge gateway names empty while still naming split gateways", async () => {
   const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
     <bpmn:process id="Process_1">
