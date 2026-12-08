@@ -49,6 +49,10 @@ export const faqContent: Record<Language, {
             answer: 'Open "Generate specification" in the top panel to download Markdown (.md) or Word (.docx), create a User Flow, or generate a Database Schema from your diagram.',
           },
           {
+            question: 'How do I create a Customer Journey Map?',
+            answer: 'Open "Generate specification" and choose "Generate CJM". The map summarizes a human persona’s goal and experience across process stages, including actions, touchpoints, emotions, pain points, and opportunities. You can export it as Markdown or CSV. A clearly identifiable human participant is required.',
+          },
+          {
             question: 'How do I use a User Flow in Figma?',
             answer: 'Choose "Generate User Flow" from "Generate specification". Your BPMN diagram needs at least one human-facing User Task. The flow runs top to bottom; gateways appear as diamonds, and every outgoing branch is labeled Yes/No or with its BPMN condition. Click "Copy Mermaid code" and paste it into the Mermaid to Figma plugin for editable blocks and connectors, or download a Figma-compatible SVG or Markdown file.',
           },
@@ -111,6 +115,10 @@ export const faqContent: Record<Language, {
           {
             question: `Где сформировать документацию по проекту?`,
             answer: `Откройте меню «${ruUi.specGenerate}» в верхней панели: там можно скачать ТЗ в форматах Markdown (.md) или Word (.docx), сформировать User Flow или схему БД.`,
+          },
+          {
+            question: 'Как сформировать карту пути клиента?',
+            answer: `Откройте меню «${ruUi.specGenerate}» и выберите «${ruUi.cjmGenerate}». Карта показывает цель персоны и её опыт на этапах процесса: действия, точки контакта, эмоции, проблемы и возможности для улучшения. Результат можно скачать в Markdown или CSV. Для построения в процессе должен быть явно определяемый участник-человек.`,
           },
           {
             question: 'Как перенести User Flow в Figma?',
