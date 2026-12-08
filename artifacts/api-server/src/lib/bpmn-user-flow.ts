@@ -193,8 +193,16 @@ export function buildCompactBpmnUserFlowPrompt(
 }
 
 export const BPMN_USER_FLOW_SYSTEM_PROMPT = `You are a UI/UX analyst translating BPMN business processes into user-facing flows.
-Return only valid JSON, with no Markdown fences or commentary, matching this shape:
-{"mermaid":"flowchart TD\\n  subgraph role_1[\\"Role\\"]\\n    action_1[\\"Review request\\"]\\n  end\\n  decision_1{\\"Funds available?\\"}\\n  action_1 --> decision_1\\n  decision_1 -->|Yes| action_2[\\"Continue process\\"]\\n  decision_1 -->|No| denied[\\"End: insufficient funds\\"]"}
+Return ONLY clean Mermaid diagram code, beginning with exactly flowchart TD. Do not return JSON, Markdown fences, or commentary.
+Example:
+flowchart TD
+  subgraph role_1["Role"]
+    action_1["Review request"]
+  end
+  decision_1{"Funds available?"}
+  action_1 --> decision_1
+  decision_1 -->|Yes| action_2["Continue process"]
+  decision_1 -->|No| denied["End: insufficient funds"]
 Requirements:
 - Generate only a process flow diagram; do not produce UI layouts, wireframes, or control specifications.
 - Group human actions under the BPMN roles supplied in lanes or pools. Do not invent roles.
@@ -218,34 +226,6 @@ export function buildBpmnUserFlowLanguageInstruction(language: "en" | "ru"): str
   return language === "ru"
     ? "ЯЗЫК — ТОЛЬКО РУССКИЙ. Пиши на русском языке, сохраняя смысл BPMN. Все роли, действия, ветвления и видимые подписи Mermaid должны быть русскими."
     : "LANGUAGE — ENGLISH ONLY. Write in English, preserving the BPMN meaning. All roles, actions, branches, and visible Mermaid labels must be in English.";
-}
-
-function extractJsonObject(content: string): string | null {
-  const text = content.replace(/^\uFEFF/, "").trim();
-  const fence = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  const candidate = (fence?.[1] ?? text).trim();
-  const start = candidate.indexOf("{");
-  if (start < 0) return null;
-
-  let depth = 0;
-  let insideString = false;
-  let escaped = false;
-  for (let index = start; index < candidate.length; index += 1) {
-    const character = candidate[index];
-    if (insideString) {
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === "\"") insideString = false;
-      continue;
-    }
-    if (character === "\"") insideString = true;
-    else if (character === "{") depth += 1;
-    else if (character === "}") {
-      depth -= 1;
-      if (depth === 0) return candidate.slice(start, index + 1);
-    }
-  }
-  return null;
 }
 
 const userFlowMermaidNodeShapes = [
@@ -380,25 +360,27 @@ export function sanitizeBpmnUserFlowMermaid(value: string): string {
   return flowchart.split("\n").map((line) => line.trimEnd()).join("\n").trim();
 }
 
-export function parseBpmnUserFlowResponse(content: string): unknown {
-  const normalized = extractJsonObject(content);
-  if (!normalized) throw new Error("OpenRouter response did not contain a complete JSON object.");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(normalized);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "unknown JSON parsing error";
-    throw new Error(`OpenRouter returned invalid JSON: ${detail}`);
+function extractMermaidDiagram(content: string): string {
+  const text = content.replace(/^\uFEFF/, "").trim();
+  const diagramStartPattern = /^[ \t]*(?:flowchart\s+TD|graph\s+TD)\b[^\r\n]*/im;
+  const fences = text.matchAll(/```(?:[A-Za-z0-9_+-]+)?[ \t]*\r?\n([\s\S]*?)\r?\n?```/g);
+  let candidate: string | null = null;
+  for (const fence of fences) {
+    if (diagramStartPattern.test(fence[1])) {
+      candidate = fence[1];
+      break;
+    }
   }
+  candidate ??= text;
+  const start = diagramStartPattern.exec(candidate);
+  if (!start || start.index === undefined) {
+    throw new Error("OpenRouter response did not contain a flowchart TD or graph TD Mermaid diagram.");
+  }
+  return candidate.slice(start.index).trim();
+}
 
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("OpenRouter JSON response must be an object.");
-  }
-  const value = parsed as { mermaid?: unknown };
-  if (typeof value.mermaid !== "string") {
-    throw new Error("OpenRouter JSON must contain a string mermaid field.");
-  }
-  const flowchart = sanitizeBpmnUserFlowMermaid(value.mermaid);
+export function parseBpmnUserFlowResponse(content: string): unknown {
+  const flowchart = sanitizeBpmnUserFlowMermaid(extractMermaidDiagram(content));
   if (
     !flowchart.trim() ||
     !/^flowchart\s+TD\b/i.test(flowchart) ||

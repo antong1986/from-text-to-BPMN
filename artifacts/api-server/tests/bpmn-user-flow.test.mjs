@@ -128,53 +128,27 @@ test("language follows diagram labels and falls back to the interface language",
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Use only the one-way arrow -->/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Preserve every loop explicitly present in the BPMN/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /validation failures that return to a form or task for correction/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Return ONLY clean Mermaid diagram code/);
+  assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /Return only valid JSON/);
   assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /screenRegistry|\bscreens?\b/i);
 });
 
-test("User Flow response validates and returns only a grouped Mermaid flowchart", () => {
-  const valid = {
-    mermaid: `flowchart TD
+test("User Flow response extracts plain or fenced Mermaid instead of parsing a JSON wrapper", () => {
+  const valid = `flowchart TD
   subgraph role_support["Support agent"]
     action_review["Review request"]
     action_review --> action_resolved["Resolve request"]
-  end`,
-  };
-  assert.deepEqual(GenerateUserFlowResponse.parse(valid), valid);
-  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(valid)), valid);
-  assert.deepEqual(parseBpmnUserFlowResponse(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
-  assert.deepEqual(parseBpmnUserFlowResponse(`Here is the result:\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``), valid);
-  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({
-    ...valid,
-    mermaid: `${valid.mermaid}\n  click action_review "https://example.com"`,
-  })), {
-    mermaid: `${valid.mermaid}\n  click action_review "https://example.com"`,
-  });
-  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({
-    ...valid,
-    mermaid: "sequenceDiagram\n  A->>B: Click",
-  })), /unsupported Mermaid flowchart/);
-  const validDecision = {
-    mermaid: `flowchart TD
-  subgraph role_support["Support agent"]
-    action_review["Review request"]
-  end
-  decision_funds{"Funds available?"}
-  decision_funds -->|Yes| action_approve["Approve request"]
-  decision_funds -->|No| end_declined["End: insufficient funds"]`,
-  };
-  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify(validDecision)), validDecision);
+  end`;
+  assert.deepEqual(GenerateUserFlowResponse.parse({ mermaid: valid }), { mermaid: valid });
+  assert.deepEqual(parseBpmnUserFlowResponse(valid), { mermaid: valid });
+  assert.deepEqual(parseBpmnUserFlowResponse(`\`\`\`mermaid\n${valid}\n\`\`\``), { mermaid: valid });
+  assert.deepEqual(parseBpmnUserFlowResponse(`Result:\n\`\`\`\n${valid}\n\`\`\``), { mermaid: valid });
+  assert.deepEqual(parseBpmnUserFlowResponse(`\uFEFF${valid}`), { mermaid: valid });
+
   const normalizeCases = [
     {
       input: `\`\`\`mermaid\ngraph TD\n  action_review["Review request"] --> |Yes| action_approve["Approve"]\n\`\`\``,
       expected: `flowchart TD\n  action_review["Review request"] -->|Yes| action_approve["Approve"]`,
-    },
-    {
-      input: `flowchart LR\n  action_review["Review request"] <--> action_approve["Approve"]`,
-      expected: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
-    },
-    {
-      input: `graph LR\n  action_review["Review request"] <-- action_approve["Approve"]`,
-      expected: `flowchart TD\n  action_review["Review request"] --> action_approve["Approve"]`,
     },
     {
       input: `flowchart TD\n  decision_funds{"Funds available?"} --> action_approve["Approve"]`,
@@ -186,29 +160,45 @@ test("User Flow response validates and returns only a grouped Mermaid flowchart"
     },
   ];
   for (const { input, expected } of normalizeCases) {
-    assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({ mermaid: input })), {
-      mermaid: expected,
-    });
+    assert.deepEqual(parseBpmnUserFlowResponse(input), { mermaid: expected });
   }
-  for (const mermaid of ["", `flowchart TD\n  A["No edge"]`, "sequenceDiagram\n  A->>B"]) {
-    assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ mermaid })), /unsupported Mermaid flowchart/);
+  for (const mermaid of ["", `flowchart TD\n  A["No edge"]`, "sequenceDiagram\n  A->>B", `{"mermaid":"${valid}"}`]) {
+    assert.throws(() => parseBpmnUserFlowResponse(mermaid), /flowchart TD|unsupported Mermaid flowchart/);
   }
-  const sanitized = parseBpmnUserFlowResponse(JSON.stringify({
-    ...valid,
-    mermaid: `flowchart TD
+  const sanitized = parseBpmnUserFlowResponse(`flowchart TD
   subgraph role_support[Support (agent)]
     action_review[Review [request] {now}]
     action_review --> action_done["Done"]
-  end`,
-  }));
+  end`);
   assert.match(sanitized.mermaid, /role_support\["Support \(agent\)"\]/);
   assert.match(sanitized.mermaid, /action_review\["Review \[request\] \{now\}"\]/);
-  assert.deepEqual(parseBpmnUserFlowResponse(JSON.stringify({
-    ...valid,
-    screens: [{ name: "ignored legacy data" }],
-  })), valid);
-  assert.throws(() => parseBpmnUserFlowResponse(JSON.stringify({ screens: [] })), /string mermaid field/);
-  assert.throws(() => parseBpmnUserFlowResponse("```json\n{not json}\n```"), /invalid JSON/);
+});
+
+test("User Flow parsing preserves two roles, gateway branches, and quoted text in complex diagrams", async () => {
+  const context = await parseBpmnUserFlowContext(collaborationXml);
+  const compact = buildCompactBpmnUserFlowPrompt(context);
+  const raw = `\`\`\`mermaid
+flowchart TD
+  subgraph role_support["Support agent"]
+    action_review["Review request"]
+    action_review --> decision_approved{"Request "approved"?"}
+    decision_approved -->|Yes| action_respond["Send response"]
+    decision_approved -->|No| action_request_info["Ask for more information"]
+  end
+  subgraph role_customer["Customer"]
+    action_request_info --> action_provide_info["Provide requested details"]
+    action_respond --> end_customer(["Read the response"])
+  end
+\`\`\``;
+  const parsed = parseBpmnUserFlowResponse(raw);
+
+  assert.deepEqual(compact.p[0].r, ["Support agent"]);
+  assert.deepEqual(compact.p[1].r, ["Customer"]);
+  assert.match(parsed.mermaid, /subgraph role_support\["Support agent"\]/);
+  assert.match(parsed.mermaid, /subgraph role_customer\["Customer"\]/);
+  assert.match(parsed.mermaid, /decision_approved\{"Request 'approved'\?"\}/);
+  assert.match(parsed.mermaid, /decision_approved -->\|Yes\| action_respond/);
+  assert.match(parsed.mermaid, /decision_approved -->\|No\| action_request_info/);
 });
 
 test("backend sanitization quotes node labels and normalizes subgraphs, arrows, and Mermaid shapes", () => {

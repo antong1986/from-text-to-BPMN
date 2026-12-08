@@ -344,12 +344,12 @@ test("User Flow endpoint reserves one shared free credit and returns only the Me
     return new Response(JSON.stringify({
       choices: [{
         message: {
-          content: `\`\`\`json\n${JSON.stringify({
-            mermaid: `\`\`\`mermaid
+          content: `\`\`\`mermaid
 graph TD
-  action_confirm["Подтвердить заявку"] --> |Продолжить| action_review["Проверить заявку"]
+subgraph Клиент
+  action_confirm["Подтвердить "заявку""] --> |Продолжить| action_review["Проверить заявку"]
+end
 \`\`\``,
-          })}\n\`\`\``,
         },
       }],
     }), {
@@ -371,13 +371,17 @@ graph TD
       assert.equal(
         result.mermaid,
         `flowchart TD
-  action_confirm["Подтвердить заявку"] -->|Продолжить| action_review["Проверить заявку"]`,
+subgraph role_1["Клиент"]
+  action_confirm["Подтвердить 'заявку'"] -->|Продолжить| action_review["Проверить заявку"]
+end`,
       );
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);
       assert.equal(providerRequest.model, "openai/gpt-4o-mini");
       assert.equal(providerRequest.max_tokens, 2500);
       assert.ok(timeoutValues.includes(120_000));
+      assert.match(providerRequest.messages[0].content, /Return ONLY clean Mermaid diagram code/);
+      assert.doesNotMatch(providerRequest.messages[0].content, /Return only valid JSON/);
       assert.match(providerRequest.messages[0].content, /ТОЛЬКО РУССКИЙ/);
       assert.match(providerRequest.messages[0].content, /Every outgoing edge from a diamond MUST have a short, visible branch label/);
       const compactContext = JSON.parse(providerRequest.messages[1].content);

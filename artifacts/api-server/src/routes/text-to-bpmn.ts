@@ -931,7 +931,7 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
     ? (providerPayload as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }).choices?.[0]
     : undefined;
   if (choice?.finish_reason === "length") {
-    const reason = "OpenRouter stopped at the output token limit before completing the User Flow JSON.";
+    const reason = "OpenRouter stopped at the output token limit before completing the User Flow Mermaid diagram.";
     req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter truncated User Flow response");
     res.status(502).json({ error: reason });
     return;
