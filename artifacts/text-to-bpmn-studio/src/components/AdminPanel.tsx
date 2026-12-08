@@ -44,6 +44,7 @@ type AuthResponse = {
 
 const copy = {
   en: {
+    brandName: "Artefactor",
     title: "Administration",
     subtitle: "Manage access and subscriptions",
     back: "Back to studio",
@@ -82,6 +83,7 @@ const copy = {
     loginWithGoogle: "Sign in with Google",
   },
   ru: {
+    brandName: "Артефактор",
     title: "Административная панель",
     subtitle: "Управление доступом и подписками",
     back: "Вернуться в студию",
@@ -311,7 +313,7 @@ export default function AdminPanel() {
     return (
       <main className="min-h-screen bg-slate-50 px-6 py-16 text-slate-600">
         <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Text-to-BPMN</p>
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-teal-700">{text.brandName}</p>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{text.title}</h1>
           <p className="mt-3 text-sm text-slate-500">{text.signInRequired}</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -362,7 +364,7 @@ export default function AdminPanel() {
       <div className="mx-auto max-w-7xl">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="mb-1 text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Text-to-BPMN</p>
+            <p className="mb-1 text-xs font-bold uppercase tracking-[0.18em] text-teal-700">{text.brandName}</p>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{text.title}</h1>
             <p className="mt-1 text-sm text-slate-500">{text.subtitle}</p>
           </div>

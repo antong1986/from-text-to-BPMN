@@ -57,7 +57,7 @@ export function feedbackPageUrl(raw: string): string | null {
 
 export function formatFeedback(data: FeedbackMessage, accountEmail?: string): string {
   const lines = [
-    'Text-to-BPMN · Feedback',
+    '[Артефактор] Feedback',
     '',
     data.message,
     '',

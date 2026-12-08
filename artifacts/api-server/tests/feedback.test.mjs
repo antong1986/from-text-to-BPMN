@@ -148,6 +148,7 @@ test('Telegram failure returns 502 without leaking credentials or falsely report
 
 test('Telegram delivery uses Bot API JSON and rejects unconfirmed responses', async () => {
   const text = formatFeedback({ message: '<script>&', contact: '@contact' });
+  assert.match(text, /^\[Артефактор\] Feedback/);
   await deliverFeedback(config, text, async (url, init) => {
     assert.equal(url, 'https://api.telegram.org/botsynthetic-bot-token/sendMessage');
     assert.equal(init.method, 'POST');

@@ -175,7 +175,7 @@ async function callOpenRouterFallback(
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
         ...(process.env.APP_URL ? { "HTTP-Referer": process.env.APP_URL } : {}),
-        "X-Title": "Text-to-BPMN Studio",
+      "X-Title": "Artefactor",
       },
       body: JSON.stringify({
         model: FALLBACK_AI_MODEL_NAME,
@@ -874,7 +874,7 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
         ...(process.env.APP_URL ? { "HTTP-Referer": process.env.APP_URL } : {}),
-        "X-Title": "Text-to-BPMN Studio",
+        "X-Title": "Artefactor",
       },
       body: JSON.stringify({
         model,

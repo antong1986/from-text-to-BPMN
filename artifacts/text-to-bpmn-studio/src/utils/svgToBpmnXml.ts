@@ -656,7 +656,7 @@ export function convertSvgToBpmnXml(svg: string, language: Language = 'en'): str
   const isDjs = djs.drafts.length > 0;
   const drafts = isDjs ? djs.drafts : collectGenericNodes(root).drafts;
   if (!drafts.length) {
-    throw new Error('SVG не содержит распознаваемых фигур BPMN. Экспортируйте схему из Camunda, bpmn.io или Text-to-BPMN Studio.');
+    throw new Error('SVG не содержит распознаваемых фигур BPMN. Экспортируйте схему из Camunda, bpmn.io или Артефактора.');
   }
 
   const nodes: SvgNode[] = drafts.map((draft, index) => {

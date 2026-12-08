@@ -59,10 +59,10 @@ app.get("/", (_req, res) => {
   <head>
     <meta charset="utf-8" />
     <meta name="google-site-verification" content="5WV2E2zk-L1P_yBloFSUHpQ3G1Fzd7bY4GbLvW4Hco8" />
-    <title>Text-to-BPMN API</title>
+    <title>Artefactor API</title>
   </head>
   <body>
-    <main><h1>Text-to-BPMN API</h1></main>
+    <main><h1>Artefactor API</h1></main>
   </body>
 </html>`);
 });

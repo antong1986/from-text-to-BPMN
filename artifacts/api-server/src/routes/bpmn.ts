@@ -95,7 +95,7 @@ router.post("/bpmn/generate", checkBPMNLimits, async (req, res): Promise<void> =
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
       ...(process.env.APP_URL ? { "HTTP-Referer": process.env.APP_URL } : {}),
-      "X-Title": "Text-to-BPMN Studio",
+      "X-Title": "Artefactor",
     },
     body: JSON.stringify({
       model,

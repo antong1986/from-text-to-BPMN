@@ -7,6 +7,7 @@ export function detectSourceLanguage(text: string): Language {
 }
 
 export interface StudioCopy {
+  brandName: string;
   pageTitle: string;
   pageDescription: string;
   brandCaption: string;
@@ -182,9 +183,10 @@ export interface StudioCopy {
 }
 
 const english: StudioCopy = {
-  pageTitle: 'Text-to-BPMN Studio',
-  pageDescription: 'Create and edit BPMN 2.0 process diagrams from text descriptions.',
-  brandCaption: 'Process modeling studio',
+  brandName: 'Artefactor',
+  pageTitle: 'Artefactor — BPMN, Specs, DB Schema, User Flow & CJM from Text',
+  pageDescription: 'Create BPMN diagrams, specifications, database schemas, User Flows, and customer journey maps from text.',
+  brandCaption: 'AI workspace for business & system analysis artifacts',
   languageSwitcher: 'Interface language',
   switchToEnglish: 'Switch interface language to English',
   switchToRussian: 'Switch interface language to Russian',
@@ -245,7 +247,7 @@ const english: StudioCopy = {
   importSvg: 'Import SVG',
   importingDiagram: 'Importing…',
   diagramImportError: 'Could not import this BPMN file. Check that it contains a diagram with layout information.',
-  svgImportError: 'This SVG does not contain recognizable BPMN shapes and connections. Export it from Camunda, bpmn.io, or Text-to-BPMN and try again.',
+  svgImportError: 'This SVG does not contain recognizable BPMN shapes and connections. Export it from Camunda, bpmn.io, or Artefactor and try again.',
   databaseButton: 'Generate Database Schema',
   validatorTooltip: 'Answer the AI validator’s question to confirm the process logic, or finish the scenario manually',
   adminUnlimited: 'Admin / Unlimited',
@@ -361,9 +363,10 @@ const english: StudioCopy = {
 };
 
 const russian: StudioCopy = {
-  pageTitle: 'Text-to-BPMN Studio',
+  brandName: 'Артефактор',
+  pageTitle: 'Артефактор — BPMN, ТЗ, схема БД, User Flow и CJM из текста',
   pageDescription: 'Создавайте и редактируйте диаграммы процессов BPMN 2.0 по текстовому описанию.',
-  brandCaption: 'Студия моделирования процессов',
+  brandCaption: 'AI-студия проектных артефактов',
   languageSwitcher: 'Язык интерфейса',
   switchToEnglish: 'Переключить интерфейс на английский',
   switchToRussian: 'Русский язык',
@@ -424,7 +427,7 @@ const russian: StudioCopy = {
   importSvg: 'Импортировать SVG',
   importingDiagram: 'Импортирую…',
   diagramImportError: 'Не удалось импортировать BPMN-файл. Проверьте XML и наличие схемы с координатами элементов.',
-  svgImportError: 'В SVG не найдены распознаваемые элементы и связи BPMN. Экспортируйте схему из Camunda, bpmn.io или Text-to-BPMN и попробуйте снова.',
+  svgImportError: 'В SVG не найдены распознаваемые элементы и связи BPMN. Экспортируйте схему из Camunda, bpmn.io или Артефактора и попробуйте снова.',
   databaseButton: 'Сгенерировать схему БД',
   validatorTooltip: 'Ответьте на вопрос ИИ-валидатора, чтобы подтвердить логику процесса или завершите сценарий вручную',
   adminUnlimited: 'Разработчик / Безлимит',

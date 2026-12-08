@@ -1,6 +1,6 @@
-# Text-to-BPMN Studio
+# Artefactor
 
-Turns written business-process descriptions into editable BPMN diagrams and technical specifications.
+Turns written business-process descriptions into editable BPMN diagrams, specifications, database schemas, User Flows, and Customer Journey Maps.
 
 ## Run & Operate
 
@@ -28,7 +28,7 @@ Turns written business-process descriptions into editable BPMN diagrams and tech
 
 ## Where things live
 
-- `artifacts/text-to-bpmn-studio` — BPMN Studio frontend
+- `artifacts/text-to-bpmn-studio` — Artefactor frontend
 - `artifacts/api-server` — shared backend, including Gemini generation routes
 - `lib/api-spec/openapi.yaml` — source of truth for the API contract
 

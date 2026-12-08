@@ -4,7 +4,7 @@ export const authTestPage = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/png" sizes="26x26" href="/favicon.png">
-  <title>Вход · Text-to-BPMN Studio</title>
+  <title>Вход · Артефактор</title>
   <style>
     :root { font: 16px/1.5 Inter, system-ui, sans-serif; color: #263536; background: #f3f6f3; }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
@@ -20,7 +20,7 @@ export const authTestPage = `<!doctype html>
 </head>
 <body>
   <main>
-    <h1>Вход в Text-to-BPMN Studio</h1>
+    <h1>Вход в Артефактор</h1>
     <p>Войдите через Google, чтобы перейти в студию моделирования процессов.</p>
     <div id="error" class="error" role="alert" hidden>Не удалось выполнить вход через Google. Попробуйте ещё раз.</div>
     <a class="button" href="/api/auth/google?next=%2F">Войти через Google</a>
