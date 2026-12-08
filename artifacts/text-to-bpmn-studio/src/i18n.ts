@@ -184,9 +184,9 @@ export interface StudioCopy {
 
 const english: StudioCopy = {
   brandName: 'Artefactor',
-  pageTitle: 'Artefactor — BPMN, Specs, DB Schema, User Flow & CJM from Text',
+  pageTitle: 'Artefactor — Process Studio',
   pageDescription: 'Create BPMN diagrams, specifications, database schemas, User Flows, and customer journey maps from text.',
-  brandCaption: 'AI analysis workspace',
+  brandCaption: 'Process Studio',
   languageSwitcher: 'Interface language',
   switchToEnglish: 'Switch interface language to English',
   switchToRussian: 'Switch interface language to Russian',
@@ -364,9 +364,9 @@ const english: StudioCopy = {
 
 const russian: StudioCopy = {
   brandName: 'Артефактор',
-  pageTitle: 'Артефактор — BPMN, ТЗ, схема БД, User Flow и CJM из текста',
+  pageTitle: 'Артефактор — Студия процессов',
   pageDescription: 'Создавайте и редактируйте диаграммы процессов BPMN 2.0 по текстовому описанию.',
-  brandCaption: 'AI-студия аналитика',
+  brandCaption: 'Студия процессов',
   languageSwitcher: 'Язык интерфейса',
   switchToEnglish: 'Переключить интерфейс на английский',
   switchToRussian: 'Русский язык',
