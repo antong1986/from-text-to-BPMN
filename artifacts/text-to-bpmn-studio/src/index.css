@@ -91,7 +91,7 @@ button:disabled { cursor: not-allowed; }
 .control-rail-footer { display:flex; flex:none; align-items:center; justify-content:space-between; gap:10px; }
 .brand-identity { display:flex; align-items:center; gap:12px; min-width:0; }
 .brand-copy { min-width:0; }
-.brand-mark { width: 38px; height: 38px; border-radius: 12px; display:grid; place-items:center; background:#dcece6; color:#267166; font-weight:800; font-family:var(--app-font-display); letter-spacing:-2px; font-size:19px; }
+.brand-mark { display:block; width:38px; height:38px; flex:none; object-fit:contain; }
 .brand-title { font: 800 17px/1.1 var(--app-font-display); letter-spacing:-.6px; }
 .brand-caption { margin-top:5px; overflow:hidden; color:#758084; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
 .language-switch { display:flex; flex:none; gap:2px; padding:2px; border:1px solid #dce4e0; border-radius:8px; background:#fff; }

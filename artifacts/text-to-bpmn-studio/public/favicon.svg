@@ -1,3 +1,26 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="180" height="180" rx="36" fill="#FF3C00"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <!-- Закруглённый фон -->
+  <rect width="256" height="256" rx="56" fill="#A6C6B4"/>
+
+  <!-- Пунктирная рамка выделения -->
+  <line x1="60" y1="62" x2="196" y2="62" stroke="#1D5238" stroke-width="6" stroke-dasharray="14 10" stroke-linecap="round"/>
+  <line x1="47" y1="76" x2="47" y2="180" stroke="#1D5238" stroke-width="6" stroke-dasharray="14 10" stroke-linecap="round"/>
+  <line x1="209" y1="76" x2="209" y2="164" stroke="#1D5238" stroke-width="6" stroke-dasharray="14 10" stroke-linecap="round"/>
+  <line x1="60" y1="194" x2="164" y2="194" stroke="#1D5238" stroke-width="6" stroke-dasharray="14 10" stroke-linecap="round"/>
+
+  <!-- Угловые маркеры выделения -->
+  <rect x="38" y="53" width="18" height="18" rx="2" fill="#FFFFFF" stroke="#1D5238" stroke-width="6"/>
+  <rect x="200" y="53" width="18" height="18" rx="2" fill="#FFFFFF" stroke="#1D5238" stroke-width="6"/>
+  <rect x="38" y="185" width="18" height="18" rx="2" fill="#FFFFFF" stroke="#1D5238" stroke-width="6"/>
+
+  <!-- Монограмма AF (с лёгким наклоном и слиянием оснований) -->
+  <g transform="translate(128, 128) skewX(-9) translate(-128, -128)">
+    <!-- Буква A -->
+    <path d="M62 162 L96 86 H114 L148 162 H127 L120 145 H90 L83 162 H62 Z M96 129 H114 L105 106 L96 129 Z" fill="#1D5238"/>
+    <!-- Буква F -->
+    <path d="M138 86 H188 V102 H156 V117 H182 V133 H156 V162 H138 V86 Z" fill="#1D5238"/>
+  </g>
+
+  <!-- Курсор в правом нижнем углу -->
+  <path d="M178 168 L182 222 L196 208 L209 228 L220 221 L207 201 L226 197 L178 168 Z" fill="#FFFFFF" stroke="#1D5238" stroke-width="7" stroke-linejoin="round"/>
 </svg>
