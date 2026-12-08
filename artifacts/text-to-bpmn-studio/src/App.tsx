@@ -778,9 +778,9 @@ function StudioApp(){
       <header className="brand">
         <div className="brand-identity">
           <div className="brand-mark" aria-hidden="true">{language === 'ru' ? 'А' : 'A'}</div>
-          <div className="brand-copy"><div className="brand-title">{copy.brandName}</div><div className="brand-caption">{copy.brandCaption}</div></div>
+          <div className="brand-copy min-w-0 flex-1"><div className="brand-title">{copy.brandName}</div><div className="brand-caption truncate">{copy.brandCaption}</div></div>
         </div>
-        <div className="brand-controls">
+        <div className="brand-controls shrink-0">
           <button
             type="button"
             className="sidebar-toggle-btn"

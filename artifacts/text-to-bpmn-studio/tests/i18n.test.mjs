@@ -7,8 +7,8 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("en").brandName, "Artefactor");
   assert.equal(getUiText("ru").brandName, "Артефактор");
   assert.equal(getUiText("en").pageTitle, "Artefactor — BPMN, Specs, DB Schema, User Flow & CJM from Text");
-  assert.equal(getUiText("en").brandCaption, "AI workspace for business & system analysis artifacts");
-  assert.equal(getUiText("ru").brandCaption, "AI-студия проектных артефактов");
+  assert.equal(getUiText("en").brandCaption, "AI analysis workspace");
+  assert.equal(getUiText("ru").brandCaption, "AI-студия аналитика");
   assert.equal(getUiText("en").generateDiagram, "Generate diagram");
   assert.equal(getUiText("ru").generateDiagram, "Сгенерировать диаграмму");
   assert.equal(getUiText("en").chatEmptyFirstLine, "Questions and suggestions about");
