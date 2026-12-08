@@ -16,6 +16,8 @@ import {
   GenerateSpecResponse,
   GenerateUserFlowBody,
   GenerateUserFlowResponse,
+  GenerateCjmBody,
+  GenerateCjmResponse,
   GenerateSqlSchemaBody,
   GenerateSqlSchemaResponse,
   EditBpmnSelectionBody,
@@ -43,6 +45,12 @@ import {
   parseBpmnUserFlowResponse,
 } from "../lib/bpmn-user-flow";
 import {
+  BPMN_CJM_SYSTEM_PROMPT,
+  buildBpmnCjmLanguageInstruction,
+  buildCompactBpmnCjmContext,
+  parseBpmnCjmResponse,
+} from "../lib/bpmn-cjm";
+import {
   BPMN_GRAPH_SYSTEM_PROMPT,
   BPMN_REFINEMENT_SYSTEM_PROMPT,
   BPMN_SELECTION_EDIT_SYSTEM_PROMPT,
@@ -69,11 +77,21 @@ const FALLBACK_STATUSES = new Set([429, 500, 502, 503, 504]);
 const USER_FLOW_MODEL = "openai/gpt-4o-mini";
 const USER_FLOW_TOTAL_TIMEOUT_MS = 120_000;
 const USER_FLOW_ATTEMPT_TIMEOUT_MS = 120_000;
+const CJM_TOTAL_TIMEOUT_MS = 90_000;
+const CJM_PRIMARY_TIMEOUT_MS = 60_000;
+const CJM_FALLBACK_TIMEOUT_MS = CJM_TOTAL_TIMEOUT_MS - CJM_PRIMARY_TIMEOUT_MS;
 
 type ChatMessage = { role: "system" | "user"; content: string };
 type ModelResult =
   | { content: string }
   | { error: string; status: number };
+type ModelCallOptions = {
+  maxTokens?: number;
+  primaryTimeoutMs?: number;
+  primaryAttemptTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+  fallbackAttemptTimeoutMs?: number;
+};
 
 function extractOpenRouterContent(value: unknown): string | null {
   if (typeof value === "string") return value;
@@ -135,6 +153,7 @@ async function callOpenRouterFallback(
   messages: ChatMessage[],
   req: Request,
   graphOutput: boolean,
+  options: ModelCallOptions = {},
 ): Promise<ModelResult> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
@@ -160,13 +179,13 @@ async function callOpenRouterFallback(
       },
       body: JSON.stringify({
         model: FALLBACK_AI_MODEL_NAME,
-        max_tokens: MAX_TOKENS,
+        max_tokens: options.maxTokens ?? MAX_TOKENS,
         messages,
         ...(graphOutput ? { response_format: BPMN_RESPONSE_FORMAT } : {}),
       }),
     }, {
-      totalTimeoutMs: 120_000,
-      attemptTimeoutMs: 60_000,
+      totalTimeoutMs: options.fallbackTimeoutMs ?? 120_000,
+      attemptTimeoutMs: options.fallbackAttemptTimeoutMs ?? 60_000,
       initialRetryDelayMs: 300,
       maxRetryDelayMs: 1_200,
       onRetry: (attempt, status) => req.log.warn(
@@ -242,6 +261,7 @@ async function callModel(
   messages: ChatMessage[],
   req: Request,
   graphOutput = false,
+  options: ModelCallOptions = {},
 ): Promise<ModelResult> {
   const apiKey = process.env.AI_API_KEY;
   if (!apiKey) {
@@ -263,7 +283,7 @@ async function callModel(
       },
       body: JSON.stringify({
         model,
-        max_tokens: MAX_TOKENS,
+        max_tokens: options.maxTokens ?? MAX_TOKENS,
         messages,
         ...(graphOutput ? {
           response_format: BPMN_RESPONSE_FORMAT,
@@ -271,8 +291,8 @@ async function callModel(
         } : {}),
       }),
     }, {
-      totalTimeoutMs: 120_000,
-      attemptTimeoutMs: 60_000,
+      totalTimeoutMs: options.primaryTimeoutMs ?? 120_000,
+      attemptTimeoutMs: options.primaryAttemptTimeoutMs ?? 60_000,
       initialRetryDelayMs: 300,
       maxRetryDelayMs: 1_200,
       onRetry: (attempt, status) => req.log.warn(
@@ -291,7 +311,7 @@ async function callModel(
         },
         "Trying OpenRouter fallback after Gemini request failure",
       );
-      return callOpenRouterFallback(messages, req, graphOutput);
+      return callOpenRouterFallback(messages, req, graphOutput, options);
     }
     return {
       status: 502,
@@ -306,7 +326,7 @@ async function callModel(
         { model, fallbackModel: FALLBACK_AI_MODEL_NAME, primaryStatus: response.status },
         "Trying OpenRouter fallback after Gemini provider error",
       );
-      return callOpenRouterFallback(messages, req, graphOutput);
+      return callOpenRouterFallback(messages, req, graphOutput, options);
     }
     return {
       status: 502,
@@ -944,6 +964,109 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
     res.status(502).json({ error: reason });
     return;
   }
+  res.json(output.data);
+});
+
+router.post("/generate-cjm", checkBPMNLimits, async (req, res): Promise<void> => {
+  const input = GenerateCjmBody.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: "A valid BPMN XML document and interface language are required." });
+    return;
+  }
+
+  let context: Awaited<ReturnType<typeof parseBpmnUserFlowContext>>;
+  try {
+    context = await parseBpmnUserFlowContext(input.data.xml);
+  } catch {
+    res.status(400).json({ error: "A valid BPMN XML document with a process is required." });
+    return;
+  }
+
+  const language = detectUserFlowLanguage(context, input.data.language);
+  if (!context.userTaskCount) {
+    const message = language === "ru"
+      ? "В процессе нет задач с участием человека, поэтому карту пути пользователя построить нельзя."
+      : "This process has no human-facing tasks, so a customer journey map cannot be created.";
+    res.json(GenerateCjmResponse.parse({
+      hasHumanPersona: false,
+      message,
+      persona: null,
+      stages: [],
+    }));
+    return;
+  }
+
+  if (!ensureAiApiKey(res)) return;
+  if (!(await consumeBPMNGeneration(req))) {
+    sendPaymentRequired(res, req.bpmnLimitMode);
+    return;
+  }
+
+  const compactContext = buildCompactBpmnCjmContext(context);
+  const compactJson = JSON.stringify(compactContext);
+  const compactBytes = Buffer.byteLength(compactJson);
+  const xmlBytes = Buffer.byteLength(input.data.xml);
+  req.log.debug({
+    xmlBytes,
+    compactContextBytes: compactBytes,
+    reductionPercent: xmlBytes > 0 ? Math.round((1 - compactBytes / xmlBytes) * 100) : 0,
+  }, "Prepared compact BPMN context for CJM");
+
+  const result = await callModel([
+    {
+      role: "system",
+      content: `${BPMN_CJM_SYSTEM_PROMPT}\n\n${buildBpmnCjmLanguageInstruction(language)}`,
+    },
+    {
+      role: "user",
+      content: `Compact BPMN process semantics (diagram coordinates removed):\n${compactJson}`,
+    },
+  ], req, false, {
+    maxTokens: 6_000,
+    primaryTimeoutMs: CJM_PRIMARY_TIMEOUT_MS,
+    primaryAttemptTimeoutMs: 30_000,
+    fallbackTimeoutMs: CJM_FALLBACK_TIMEOUT_MS,
+    fallbackAttemptTimeoutMs: 15_000,
+  });
+  if ("error" in result) {
+    const status = result.status === 504
+      ? 504
+      : result.status === 503
+        ? 503
+        : 502;
+    req.log.error({ event: "cjm_generation_failed", status, reason: result.error }, "CJM model generation failed");
+    res.status(status).json({ error: result.error });
+    return;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = parseBpmnCjmResponse(result.content);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "The AI returned invalid CJM JSON.";
+    req.log.error({ event: "cjm_generation_failed", status: 502, reason }, "CJM response parsing failed");
+    res.status(502).json({ error: reason });
+    return;
+  }
+
+  const output = GenerateCjmResponse.safeParse(parsed);
+  if (!output.success) {
+    const details = output.error.issues
+      .slice(0, 5)
+      .map((issue) => `${issue.path.join(".") || "response"}: ${issue.message}`)
+      .join("; ");
+    req.log.error({ event: "cjm_generation_failed", status: 502, details }, "CJM response did not match its schema");
+    res.status(502).json({ error: `The AI returned a CJM in an invalid format: ${details}` });
+    return;
+  }
+
+  if (!output.data.hasHumanPersona || !output.data.persona || output.data.stages.length < 4 || output.data.stages.length > 7) {
+    const reason = "A process with human tasks must return a persona and between 4 and 7 journey stages.";
+    req.log.error({ event: "cjm_generation_failed", status: 502, reason }, "CJM response had an invalid persona or stage count");
+    res.status(502).json({ error: reason });
+    return;
+  }
+
   res.json(output.data);
 });
 

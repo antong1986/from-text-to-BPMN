@@ -408,6 +408,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /generate-cjm:
+    post:
+      operationId: generateCjm
+      tags: [text-to-bpmn]
+      summary: Generate a customer journey map from BPMN XML
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BpmnCjmInput"
+      responses:
+        "200":
+          description: Generated customer journey map or an explanation that no human persona exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BpmnCjmResponse"
+        "400":
+          description: Invalid BPMN request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Google sign-in is required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "402":
+          description: Free generation limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The AI provider returned an error or invalid CJM
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: AI provider credentials are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: The AI provider did not answer within the CJM time limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /generate-sql-schema:
     post:
       operationId: generateSqlSchema
@@ -1083,6 +1137,103 @@ components:
           type: string
           minLength: 1
       required: [mermaid]
+    BpmnCjmInput:
+      type: object
+      properties:
+        xml:
+          type: string
+          minLength: 1
+          maxLength: 900000
+          description: Current BPMN XML exported from the live modeler. Diagram coordinates are not sent to the AI model.
+        language:
+          type: string
+          enum: [en, ru]
+          description: Interface language used when BPMN labels are inconclusive.
+      required: [xml, language]
+    BpmnCjmPersona:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        summary:
+          type: string
+          minLength: 1
+        goal:
+          type: string
+          minLength: 1
+      required: [name, summary, goal]
+    BpmnCjmEmotion:
+      type: object
+      properties:
+        description:
+          type: string
+          minLength: 1
+        score:
+          type: integer
+          minimum: -2
+          maximum: 2
+        emoji:
+          type: string
+          minLength: 1
+      required: [description, score, emoji]
+    BpmnCjmStage:
+      type: object
+      properties:
+        stage:
+          type: string
+          minLength: 1
+        actions:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 1
+        touchpoints:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        emotions:
+          $ref: "#/components/schemas/BpmnCjmEmotion"
+        painPoints:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        opportunities:
+          type: array
+          items:
+            type: string
+            minLength: 1
+      required: [stage, actions, touchpoints, emotions, painPoints, opportunities]
+    BpmnCjmResponse:
+      type: object
+      properties:
+        hasHumanPersona:
+          type: boolean
+        message:
+          type: string
+          minLength: 1
+        persona:
+          type: ["object", "null"]
+          properties:
+            name:
+              type: string
+              minLength: 1
+            summary:
+              type: string
+              minLength: 1
+            goal:
+              type: string
+              minLength: 1
+          required: [name, summary, goal]
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/BpmnCjmStage"
+          maxItems: 7
+      required: [hasHumanPersona, message, persona, stages]
     BpmnSqlSchemaInput:
       type: object
       properties:

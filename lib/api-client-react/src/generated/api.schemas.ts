@@ -468,6 +468,88 @@ export interface BpmnUserFlowResponse {
   mermaid: string;
 }
 
+/**
+ * Interface language used when BPMN labels are inconclusive.
+ */
+export type BpmnCjmInputLanguage = typeof BpmnCjmInputLanguage[keyof typeof BpmnCjmInputLanguage];
+
+
+export const BpmnCjmInputLanguage = {
+  en: 'en',
+  ru: 'ru',
+} as const;
+
+export interface BpmnCjmInput {
+  /**
+     * Current BPMN XML exported from the live modeler. Diagram coordinates are not sent to the AI model.
+     * @minLength 1
+     * @maxLength 900000
+     */
+  xml: string;
+  /** Interface language used when BPMN labels are inconclusive. */
+  language: BpmnCjmInputLanguage;
+}
+
+export interface BpmnCjmPersona {
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  summary: string;
+  /** @minLength 1 */
+  goal: string;
+}
+
+export interface BpmnCjmEmotion {
+  /** @minLength 1 */
+  description: string;
+  /**
+     * @minimum -2
+     * @maximum 2
+     */
+  score: number;
+  /** @minLength 1 */
+  emoji: string;
+}
+
+export interface BpmnCjmStage {
+  /** @minLength 1 */
+  stage: string;
+  /**
+     * @minItems 1
+     * @items.minLength 1
+     */
+  actions: string[];
+  /** @items.minLength 1 */
+  touchpoints: string[];
+  emotions: BpmnCjmEmotion;
+  /** @items.minLength 1 */
+  painPoints: string[];
+  /** @items.minLength 1 */
+  opportunities: string[];
+}
+
+/**
+ * @nullable
+ */
+export type BpmnCjmResponsePersona = {
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  summary: string;
+  /** @minLength 1 */
+  goal: string;
+} | null;
+
+export interface BpmnCjmResponse {
+  hasHumanPersona: boolean;
+  /** @minLength 1 */
+  message: string;
+  /** @nullable */
+  persona: BpmnCjmResponsePersona;
+  /** @maxItems 7 */
+  stages: BpmnCjmStage[];
+}
+
 export type BpmnSqlSchemaInputLanguage = typeof BpmnSqlSchemaInputLanguage[keyof typeof BpmnSqlSchemaInputLanguage];
 
 

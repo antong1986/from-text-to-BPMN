@@ -302,6 +302,60 @@ export const GenerateUserFlowResponse = zod.object({
 
 
 /**
+ * @summary Generate a customer journey map from BPMN XML
+ */
+export const generateCjmBodyXmlMax = 900000;
+
+
+
+export const GenerateCjmBody = zod.object({
+  "xml": zod.string().min(1).max(generateCjmBodyXmlMax).describe('Current BPMN XML exported from the live modeler. Diagram coordinates are not sent to the AI model.'),
+  "language": zod.enum(['en', 'ru']).describe('Interface language used when BPMN labels are inconclusive.')
+})
+
+
+
+
+
+
+
+
+
+
+export const generateCjmResponseStagesItemEmotionsScoreMin = -2;
+export const generateCjmResponseStagesItemEmotionsScoreMax = 2;
+
+
+
+
+export const generateCjmResponseStagesMax = 7;
+
+
+
+export const GenerateCjmResponse = zod.object({
+  "hasHumanPersona": zod.boolean(),
+  "message": zod.string().min(1),
+  "persona": zod.object({
+  "name": zod.string().min(1),
+  "summary": zod.string().min(1),
+  "goal": zod.string().min(1)
+}).nullable(),
+  "stages": zod.array(zod.object({
+  "stage": zod.string().min(1),
+  "actions": zod.array(zod.string().min(1)).min(1),
+  "touchpoints": zod.array(zod.string().min(1)),
+  "emotions": zod.object({
+  "description": zod.string().min(1),
+  "score": zod.number().int().min(generateCjmResponseStagesItemEmotionsScoreMin).max(generateCjmResponseStagesItemEmotionsScoreMax),
+  "emoji": zod.string().min(1)
+}),
+  "painPoints": zod.array(zod.string().min(1)),
+  "opportunities": zod.array(zod.string().min(1))
+})).max(generateCjmResponseStagesMax)
+})
+
+
+/**
  * @summary Generate a SQL schema from BPMN XML
  */
 export const generateSqlSchemaBodyXmlMax = 900000;

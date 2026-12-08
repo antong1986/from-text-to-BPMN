@@ -435,3 +435,142 @@ test("User Flow endpoint returns OpenRouter HTTP status details and logs the cau
     else process.env.OPENROUTER_API_KEY = previousKey;
   }
 });
+
+test("CJM endpoint returns a localized no-human explanation without calling the model or spending a credit", async () => {
+  queries.length = 0;
+  const user = {
+    id: 42,
+    isWhitelisted: false,
+    isPremium: false,
+    premiumUntil: null,
+    freeGenerationsLeft: 1,
+  };
+  const automatedOnlyXml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+    <bpmn:process id="Process_1" name="Автоматический процесс">
+      <bpmn:serviceTask id="Task_1" name="Отправить уведомление"/>
+    </bpmn:process>
+  </bpmn:definitions>`;
+  const previousFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/chat/completions")) providerCalls++;
+    return previousFetch(input, init);
+  };
+
+  try {
+    await withServer(createApp(user), async (url) => {
+      const response = await fetch(url.replace("/generate-user-flow", "/generate-cjm"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xml: automatedOnlyXml, language: "ru" }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        hasHumanPersona: false,
+        message: "В процессе нет задач с участием человека, поэтому карту пути пользователя построить нельзя.",
+        persona: null,
+        stages: [],
+      });
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+  assert.equal(providerCalls, 0);
+  assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 0);
+});
+
+test("CJM endpoint retries Gemini 503 and falls back within the 90-second budget", async () => {
+  queries.length = 0;
+  const user = {
+    id: 42,
+    isWhitelisted: false,
+    isPremium: false,
+    premiumUntil: null,
+    freeGenerationsLeft: 1,
+  };
+  const previousEnv = {
+    AI_API_KEY: process.env.AI_API_KEY,
+    AI_BASE_URL: process.env.AI_BASE_URL,
+    AI_MODEL_NAME: process.env.AI_MODEL_NAME,
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+  };
+  const previousFetch = globalThis.fetch;
+  const previousTimeout = AbortSignal.timeout;
+  const timeoutValues = [];
+  const counts = { primary: 0, fallback: 0 };
+  let fallbackRequest;
+  process.env.AI_API_KEY = "synthetic-gemini-key";
+  process.env.AI_BASE_URL = "https://gemini.test/v1beta/openai";
+  process.env.AI_MODEL_NAME = "gemini-3.6-flash";
+  process.env.OPENROUTER_API_KEY = "synthetic-openrouter-key";
+  AbortSignal.timeout = (ms) => {
+    timeoutValues.push(ms);
+    return new AbortController().signal;
+  };
+
+  const stages = Array.from({ length: 4 }, (_, index) => ({
+    stage: `Этап ${index + 1}`,
+    actions: ["Подать заявку"],
+    touchpoints: ["Форма"],
+    emotions: { description: "Спокойствие", score: 1, emoji: "🙂" },
+    painPoints: ["Неясное поле"],
+    opportunities: ["Добавить подсказку"],
+  }));
+  const modelResponse = {
+    hasHumanPersona: true,
+    message: "Карта готова",
+    persona: { name: "Клиент", summary: "Подаёт заявку", goal: "Получить решение" },
+    stages,
+  };
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://gemini.test/")) {
+      counts.primary++;
+      return new Response(JSON.stringify({ error: { message: "temporary provider failure" } }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url === "https://openrouter.ai/api/v1/chat/completions") {
+      counts.fallback++;
+      fallbackRequest = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: `\`\`\`json\n${JSON.stringify(modelResponse)}\n\`\`\`` } }],
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return previousFetch(input, init);
+  };
+
+  try {
+    await withServer(createApp(user), async (url) => {
+      const response = await fetch(url.replace("/generate-user-flow", "/generate-cjm"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xml, language: "en" }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), modelResponse);
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+    AbortSignal.timeout = previousTimeout;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
+  assert.equal(counts.primary, 3);
+  assert.equal(counts.fallback, 1);
+  assert.equal(fallbackRequest.model, "google/gemini-3.8-flash");
+  assert.equal(fallbackRequest.max_tokens, 6_000);
+  assert.ok(timeoutValues.includes(30_000));
+  assert.ok(timeoutValues.includes(15_000));
+  assert.match(fallbackRequest.messages[0].content, /exactly 4 to 7 sequential stages/);
+  const compactContext = fallbackRequest.messages[1].content;
+  assert.doesNotMatch(compactContext, /BPMNDiagram|BPMNShape|Bounds|waypoint/);
+  assert.equal(user.freeGenerationsLeft, 0);
+});

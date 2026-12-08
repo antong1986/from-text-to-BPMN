@@ -111,6 +111,28 @@ export interface StudioCopy {
   userFlowFigmaTip: string;
   userFlowGenerationError: string;
   userFlowRenderError: string;
+  cjmGenerate: string;
+  cjmGenerating: string;
+  cjmTitle: string;
+  cjmDescription: string;
+  cjmGenerationError: string;
+  cjmLoading: string;
+  cjmNoPersona: string;
+  cjmNoPersonaDetail: string;
+  cjmPersona: string;
+  cjmGoal: string;
+  cjmStage: string;
+  cjmActions: string;
+  cjmTouchpoints: string;
+  cjmEmotions: string;
+  cjmPainPoints: string;
+  cjmOpportunities: string;
+  cjmEmptyCell: string;
+  cjmScore: string;
+  cjmDownloadMarkdown: string;
+  cjmDownloadCsv: string;
+  cjmExportMarkdownTitle: string;
+  cjmExportCsvTitle: string;
   close: string;
   tasks: string;
   gateways: string;
@@ -258,6 +280,28 @@ const english: StudioCopy = {
   userFlowFigmaTip: 'Figma tip: Click "Copy Mermaid code" and paste it into the Mermaid to Figma plugin to get native editable blocks and connectors.',
   userFlowGenerationError: 'Could not generate the User Flow. Check the diagram and try again.',
   userFlowRenderError: 'The Mermaid diagram could not be rendered. Its cleaned code is shown below and can still be copied.',
+  cjmGenerate: 'Generate CJM',
+  cjmGenerating: 'Building journey map…',
+  cjmTitle: 'Customer Journey Map',
+  cjmDescription: 'A human-centered view of the experience across this process.',
+  cjmGenerationError: 'Could not generate the journey map. Check the diagram and try again.',
+  cjmLoading: 'Reading the process through the customer’s experience…',
+  cjmNoPersona: 'No human persona found',
+  cjmNoPersonaDetail: 'This process does not include a clearly identifiable human participant, so a customer journey could not be mapped.',
+  cjmPersona: 'PERSONA',
+  cjmGoal: 'Goal',
+  cjmStage: 'Stage',
+  cjmActions: 'Actions',
+  cjmTouchpoints: 'Touchpoints',
+  cjmEmotions: 'Emotions',
+  cjmPainPoints: 'Pain points',
+  cjmOpportunities: 'Opportunities',
+  cjmEmptyCell: 'No details identified',
+  cjmScore: 'Emotion score',
+  cjmDownloadMarkdown: 'Download Markdown (.md)',
+  cjmDownloadCsv: 'Download CSV (.csv)',
+  cjmExportMarkdownTitle: 'Export journey as Markdown',
+  cjmExportCsvTitle: 'Export journey as CSV',
   close: 'Close',
   tasks: 'Tasks',
   gateways: 'Gateways',
@@ -405,6 +449,28 @@ const russian: StudioCopy = {
   userFlowFigmaTip: 'Совет для Figma: нажмите «Копировать код» и вставьте его в плагин Mermaid to Figma — схема превратится в редактируемые блоки и стрелки.',
   userFlowGenerationError: 'Не удалось сгенерировать User Flow. Проверьте диаграмму и повторите попытку.',
   userFlowRenderError: 'Не удалось отобразить Mermaid-диаграмму. Очищенный код показан ниже, его можно скопировать.',
+  cjmGenerate: 'Сгенерировать CJM',
+  cjmGenerating: 'Формирую карту пути…',
+  cjmTitle: 'Карта пути клиента',
+  cjmDescription: 'Взгляд на опыт человека на каждом этапе процесса.',
+  cjmGenerationError: 'Не удалось сформировать карту пути. Проверьте диаграмму и попробуйте ещё раз.',
+  cjmLoading: 'Анализирую процесс с точки зрения клиента…',
+  cjmNoPersona: 'Человеческая персона не найдена',
+  cjmNoPersonaDetail: 'В процессе не найден однозначно определяемый участник-человек, поэтому построить карту клиентского пути не удалось.',
+  cjmPersona: 'ПЕРСОНА',
+  cjmGoal: 'Цель',
+  cjmStage: 'Этап',
+  cjmActions: 'Действия',
+  cjmTouchpoints: 'Точки контакта',
+  cjmEmotions: 'Эмоции',
+  cjmPainPoints: 'Проблемы',
+  cjmOpportunities: 'Возможности',
+  cjmEmptyCell: 'Детали не определены',
+  cjmScore: 'Оценка эмоции',
+  cjmDownloadMarkdown: 'Скачать Markdown (.md)',
+  cjmDownloadCsv: 'Скачать CSV (.csv)',
+  cjmExportMarkdownTitle: 'Экспортировать карту в Markdown',
+  cjmExportCsvTitle: 'Экспортировать карту в CSV',
   close: 'Закрыть',
   tasks: 'Задачи',
   gateways: 'Шлюзы',

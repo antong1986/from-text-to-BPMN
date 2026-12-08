@@ -25,6 +25,8 @@ import type {
   AdminUserResponse,
   AdminUsersResponse,
   AuthMeResponse,
+  BpmnCjmInput,
+  BpmnCjmResponse,
   BpmnGenerateInput,
   BpmnGenerateResponse,
   BpmnRefineInput,
@@ -996,6 +998,94 @@ export const useGenerateUserFlow = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getGenerateUserFlowMutationOptions(options));
+    }
+
+export const getGenerateCjmUrl = () => {
+
+
+
+
+  return `/api/generate-cjm`
+}
+
+/**
+ * @summary Generate a customer journey map from BPMN XML
+ */
+export const generateCjm = async (bpmnCjmInput: BpmnCjmInput, options?: Parameters<typeof customFetch>[1]): Promise<BpmnCjmResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BpmnCjmResponse>(getGenerateCjmUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(bpmnCjmInput)
+  }
+);}
+
+
+
+
+
+export const getGenerateCjmMutationKey = () => ['generateCjm'] as const;
+
+export const getGenerateCjmMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCjm>>, TError,GenerateCjmMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateCjm>>, TError,GenerateCjmMutationVariables, TContext> => {
+
+const mutationKey = getGenerateCjmMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateCjm>>, GenerateCjmMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  generateCjm(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateCjmMutationResult = NonNullable<Awaited<ReturnType<typeof generateCjm>>>
+    export type GenerateCjmMutationBody = BodyType<BpmnCjmInput>
+    export type GenerateCjmMutationError = ErrorType<ErrorResponse>
+    export type GenerateCjmMutationVariables = {data: BodyType<BpmnCjmInput>}
+
+    /**
+ * @summary Generate a customer journey map from BPMN XML
+ */
+export const useGenerateCjm = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCjm>>, TError,GenerateCjmMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof generateCjm>>,
+        TError,
+        GenerateCjmMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateCjmMutationOptions(options));
     }
 
 export const getGenerateSqlSchemaUrl = () => {

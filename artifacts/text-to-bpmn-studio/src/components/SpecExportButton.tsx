@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileText, ChevronDown, X, Workflow, Database } from 'lucide-react';
-import { useGenerateSpec, useGenerateUserFlow, type BpmnUserFlowResponse } from '@workspace/api-client-react';
+import { FileText, ChevronDown, X, Workflow, Database, PanelsTopLeft } from 'lucide-react';
+import { useGenerateSpec, useGenerateUserFlow, useGenerateCjm, type BpmnUserFlowResponse, type BpmnCjmResponse } from '@workspace/api-client-react';
 import { buildDocxFromMarkdown } from '../utils/exportDocx';
 import { downloadFile } from '../utils/downloadFile';
 import { getUiText, type Language } from '../i18n';
 import UserFlowDialog from './UserFlowDialog';
+import CjmDialog from './CjmDialog';
 
 type Props = {
   xml: string;
@@ -48,11 +49,16 @@ export default function SpecExportButton({
   const ref=useRef<HTMLDivElement>(null);
   const specMutation=useGenerateSpec();
   const userFlowMutation=useGenerateUserFlow();
-  const isPending=specMutation.isPending||userFlowMutation.isPending||databasePending;
+  const cjmMutation=useGenerateCjm();
+  const isPending=specMutation.isPending||userFlowMutation.isPending||cjmMutation.isPending||databasePending;
   const [userFlowOpen,setUserFlowOpen]=useState(false);
   const [userFlowLoading,setUserFlowLoading]=useState(false);
   const [userFlowError,setUserFlowError]=useState('');
   const [userFlowData,setUserFlowData]=useState<BpmnUserFlowResponse|null>(null);
+  const [cjmOpen,setCjmOpen]=useState(false);
+  const [cjmLoading,setCjmLoading]=useState(false);
+  const [cjmError,setCjmError]=useState('');
+  const [cjmData,setCjmData]=useState<BpmnCjmResponse|null>(null);
   useEffect(()=>{setError(false);},[xml]);
   useEffect(()=>{
     if(!open)return;
@@ -102,6 +108,28 @@ export default function SpecExportButton({
       setUserFlowLoading(false);
     }
   };
+  const generateCjm=async()=>{
+    setOpen(false);
+    if(disabled||isPending||!(await onAccessRequest()))return;
+    setCjmData(null);
+    setCjmError('');
+    setCjmOpen(true);
+    setCjmLoading(true);
+    try{
+      const currentXml=await getCurrentXml();
+      const result=await cjmMutation.mutateAsync({data:{xml:currentXml,language}});
+      setCjmData(result);
+      await onGenerated();
+    }catch(error){
+      if(await onAccessError(error)){
+        setCjmOpen(false);
+        return;
+      }
+      setCjmError(getUserFlowErrorMessage(error)??copy.cjmGenerationError);
+    }finally{
+      setCjmLoading(false);
+    }
+  };
   const generateDatabase=()=>{
     setOpen(false);
     setError(false);
@@ -115,7 +143,7 @@ export default function SpecExportButton({
   return <div ref={ref} style={{position:'relative'}}>
     <span style={{display:'inline-flex'}} title={disabled&&hasDiagram?copy.specTooltip:undefined}>
     <button type="button" className="secondary-btn" style={disabled?{pointerEvents:'none'}:undefined} disabled={disabled||isPending} onClick={()=>void toggleMenu()} aria-expanded={open} data-testid="button-generate-spec">
-      {isPending?<><span className="spin"/>{databasePending?copy.sqlGenerating:userFlowMutation.isPending?copy.userFlowGenerating:copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
+       {isPending?<><span className="spin"/>{databasePending?copy.sqlGenerating:cjmMutation.isPending?copy.cjmGenerating:userFlowMutation.isPending?copy.userFlowGenerating:copy.specGenerating}</>:<>{copy.specGenerate} <ChevronDown size={13}/></>}
     </button>
     </span>
     {open&&!disabled&&<div className="spec-menu" role="menu" data-testid="menu-spec-export">
@@ -124,6 +152,8 @@ export default function SpecExportButton({
       <div className="spec-menu-separator" role="separator"/>
       <button type="button" role="menuitem" onClick={()=>void generateUserFlow()} data-testid="button-generate-user-flow"><Workflow size={13}/> {copy.userFlowGenerate}</button>
       <div className="spec-menu-separator" role="separator"/>
+       <button type="button" role="menuitem" onClick={()=>void generateCjm()} data-testid="button-generate-cjm"><PanelsTopLeft size={13}/> {copy.cjmGenerate}</button>
+       <div className="spec-menu-separator" role="separator"/>
       <button type="button" role="menuitem" onClick={generateDatabase} data-testid="button-generate-sql"><Database size={13}/> {copy.databaseButton}</button>
     </div>}
     {error&&<div className="spec-error" role="alert" data-testid="status-spec-error">
@@ -138,6 +168,16 @@ export default function SpecExportButton({
       language={language}
       copy={copy}
       onOpenChange={setUserFlowOpen}
+    />
+    <CjmDialog
+      open={cjmOpen}
+      loading={cjmLoading}
+      error={cjmError}
+      data={cjmData}
+      language={language}
+      copy={copy}
+      onOpenChange={setCjmOpen}
+      onRetry={()=>void generateCjm()}
     />
   </div>;
 }
