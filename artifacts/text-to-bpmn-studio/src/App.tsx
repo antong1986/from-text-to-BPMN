@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Crown, Lasso, Network, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
+import { ChevronDown, Crown, Lasso, Network, PanelLeftClose, PanelLeftOpen, Paperclip, Send, Undo2, Upload, X } from 'lucide-react';
 import { useEditBpmnSelection, useGenerateSqlSchema, useRefineBpmn, useUploadDocument, type BpmnGraph, type BpmnSelectionOperation } from '@workspace/api-client-react';
 import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from './components/BPMNViewer';
 import SelectionPromptPopover from './components/SelectionPromptPopover';
@@ -194,11 +194,14 @@ function StudioApp(){
   const [paymentErrorMessage,setPaymentErrorMessage]=useState('');
   const [rollbackSnapshot,setRollbackSnapshot]=useState<DiagramSnapshot|null>(null);
   const [asideWidth,setAsideWidth]=useState(410);
+  const [isSidebarCollapsed,setIsSidebarCollapsed]=useState(false);
   const [isResizing,setIsResizing]=useState(false);
   const replyRequestId=useRef(0);
   const uploadRequestId=useRef(0);
   const currentXmlRef=useRef(MINIMAL_BPMN_XML);
   const flushDiagramXml=useRef<(()=>Promise<string>)|null>(null);
+  const resizeCanvas=useRef<(()=>void)|null>(null);
+  const resizeCanvasTimer=useRef<number|undefined>(undefined);
   const sqlSourceXmlRef=useRef<string|null>(null);
   const sqlSchemaRequestId=useRef(0);
   const selectionEditor=useRef<((operations:BpmnSelectionOperation[])=>Promise<string>)|null>(null);
@@ -238,6 +241,16 @@ function StudioApp(){
   const registerDiagramXmlFlush=(flush:(()=>Promise<string>)|null)=>{
     flushDiagramXml.current=flush;
   };
+  const registerCanvasResize=(resize:(()=>void)|null)=>{
+    resizeCanvas.current=resize;
+  };
+  const scheduleCanvasResize=useCallback((delay=280)=>{
+    if(resizeCanvasTimer.current!==undefined)window.clearTimeout(resizeCanvasTimer.current);
+    resizeCanvasTimer.current=window.setTimeout(()=>{
+      resizeCanvasTimer.current=undefined;
+      window.requestAnimationFrame(()=>resizeCanvas.current?.());
+    },delay);
+  },[]);
   const getCurrentDiagramXml=useCallback(async()=>{
     const liveXml=await flushDiagramXml.current?.();
     return liveXml??currentXmlRef.current;
@@ -396,6 +409,28 @@ function StudioApp(){
     const timeout=window.setTimeout(()=>setDiagramImportError(''),3000);
     return()=>window.clearTimeout(timeout);
   },[diagramImportError]);
+  useEffect(()=>{
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||(!event.ctrlKey&&!event.metaKey)||event.altKey||event.code!=='Backslash')return;
+      const target=event.target;
+      if(target instanceof HTMLElement&&(
+        target.isContentEditable||target.matches('input,textarea,select,[contenteditable="true"]')
+      ))return;
+      event.preventDefault();
+      setIsSidebarCollapsed(collapsed=>!collapsed);
+    };
+    document.addEventListener('keydown',onKeyDown);
+    return()=>document.removeEventListener('keydown',onKeyDown);
+  },[]);
+  useEffect(()=>{
+    scheduleCanvasResize();
+    return()=>{
+      if(resizeCanvasTimer.current!==undefined){
+        window.clearTimeout(resizeCanvasTimer.current);
+        resizeCanvasTimer.current=undefined;
+      }
+    };
+  },[isSidebarCollapsed,scheduleCanvasResize]);
   /* // TODO: restore currency selector when SBP is added
   useEffect(()=>{
     if(!isPaymentMenuOpen)return;
@@ -466,11 +501,11 @@ function StudioApp(){
   useEffect(()=>{
     if(!isResizing)return;
     const move=(e:MouseEvent)=>setAsideWidth(Math.min(800,Math.max(320,e.clientX)));
-    const up=()=>{setIsResizing(false);document.body.style.cursor='';document.body.style.userSelect='';};
+    const up=()=>{setIsResizing(false);document.body.style.cursor='';document.body.style.userSelect='';scheduleCanvasResize(80);};
     document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
     document.body.style.cursor='col-resize';document.body.style.userSelect='none';
     return()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);};
-  },[isResizing]);
+  },[isResizing,scheduleCanvasResize]);
 
   const applyGeneratedResult=(response:unknown,description:string,generatedXml?:string)=>{
     const generatedGraph=parseGeneratedGraph(response);
@@ -725,14 +760,39 @@ function StudioApp(){
   const signedInUser=authStatus?.authenticated?authStatus.user:undefined;
   const needsGoogleLoginForGenerate=authStatus?.authenticated===false&&Boolean(userInput.trim());
 
-  return <div className="studio">
-    <aside className="control-rail" style={{width:asideWidth,flexBasis:asideWidth}} data-testid="panel-controls">
+  return <div className="studio-shell">
+    <div className={`studio${isSidebarCollapsed?' sidebar-collapsed':''}`} data-testid="studio-workspace">
+    <aside
+      id="studio-sidebar"
+      className={`control-rail${isSidebarCollapsed?' is-collapsed':''}`}
+      style={{width:isSidebarCollapsed?0:asideWidth,flexBasis:isSidebarCollapsed?0:asideWidth}}
+      aria-hidden={isSidebarCollapsed}
+      inert={isSidebarCollapsed}
+      onTransitionEnd={event=>{
+        if(event.target!==event.currentTarget)return;
+        if(!['width','flex-basis','padding-left','padding-right'].includes(event.propertyName))return;
+        scheduleCanvasResize(60);
+      }}
+      data-testid="panel-controls"
+    >
       <header className="brand">
         <div className="brand-identity">
           <div className="brand-mark" aria-hidden="true">tb</div>
           <div className="brand-copy"><div className="brand-title">Text-to-BPMN</div><div className="brand-caption">{copy.brandCaption}</div></div>
         </div>
         <div className="brand-controls">
+          <button
+            type="button"
+            className="sidebar-toggle-btn"
+            onClick={()=>setIsSidebarCollapsed(true)}
+            aria-label={copy.collapseSidebar}
+            title={copy.collapseSidebar}
+            aria-controls="studio-sidebar"
+            aria-expanded={!isSidebarCollapsed}
+            data-testid="button-collapse-sidebar"
+          >
+            <PanelLeftClose size={15} aria-hidden="true"/>
+          </button>
           <div className="language-switch" role="group" aria-label={copy.languageSwitcher} data-testid="language-switch">
           <button type="button" className={language==='en'?'active':''} aria-pressed={language==='en'} aria-label={copy.switchToEnglish} onClick={()=>setLanguage('en')} data-testid="button-language-en">Eng</button>
           <button type="button" className={language==='ru'?'active':''} aria-pressed={language==='ru'} aria-label={copy.switchToRussian} onClick={()=>setLanguage('ru')} data-testid="button-language-ru">Рус</button>
@@ -804,10 +864,22 @@ function StudioApp(){
         </div>
       </div>
     </aside>
-    <div className={`resize-grip ${isResizing?'dragging':''}`} onMouseDown={()=>setIsResizing(true)} title={copy.resizeTitle} role="separator" aria-label={copy.resizeAria} data-testid="resize-sidebar"/>
+    <div className={`resize-grip${isResizing?' dragging':''}${isSidebarCollapsed?' is-collapsed':''}`} onMouseDown={()=>setIsResizing(true)} title={copy.resizeTitle} role="separator" aria-label={copy.resizeAria} data-testid="resize-sidebar"/>
     <main className="work-area">
       <header className="topbar">
         <div className="canvas-heading">
+          {isSidebarCollapsed&&<button
+            type="button"
+            className="sidebar-reopen-btn"
+            onClick={()=>setIsSidebarCollapsed(false)}
+            aria-label={copy.expandSidebar}
+            title={copy.expandSidebar}
+            aria-controls="studio-sidebar"
+            aria-expanded={false}
+            data-testid="button-expand-sidebar"
+          >
+            <PanelLeftOpen size={15} aria-hidden="true"/>
+          </button>}
           <div className="canvas-icon"><Network size={16}/></div>
           <div><div className="canvas-title">{copy.canvasTitle}</div><div className="canvas-sub" data-testid="status-canvas-summary">{hasGenerated?copy.canvasSummary(graph.nodes.length,graph.edges.length):copy.canvasReady}</div></div>
         </div>
@@ -927,6 +999,7 @@ function StudioApp(){
           language={language}
           onXmlChange={handleModelerXmlChange}
           onRegisterXmlFlush={registerDiagramXmlFlush}
+          onRegisterCanvasResize={registerCanvasResize}
           onRegisterSelectionEditor={registerSelectionEditor}
           selectionMode={isSelectionMode}
           highlightedIds={selectedElementIds}
@@ -945,6 +1018,7 @@ function StudioApp(){
         <button type="button" className="canvas-clear" onClick={requestClearCanvas} disabled={!hasGenerated} data-testid="button-clear-canvas">{copy.clearCanvas}</button>
       </div>
     </main>
+    </div>
     {(sqlSchema!==null||sqlSchemaError)&&<div className="modal-backdrop" onClick={clearSqlSchema} role="presentation">
       <div className="sql-modal" role="dialog" aria-modal="true" aria-labelledby="sql-heading" onClick={e=>e.stopPropagation()}>
         <div className="modal-head"><div><h2 id="sql-heading">{copy.sqlTitle}</h2><p>{copy.sqlDescription}</p></div><div className="modal-actions">

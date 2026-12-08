@@ -56,6 +56,8 @@ export interface StudioCopy {
   footerWorkflow: string;
   resizeTitle: string;
   resizeAria: string;
+  collapseSidebar: string;
+  expandSidebar: string;
   canvasTitle: string;
   canvasReady: string;
   canvasSummary: (nodes: number, flows: number) => string;
@@ -225,6 +227,8 @@ const english: StudioCopy = {
   footerWorkflow: 'LOGIC · DIAGRAM · EXPORT',
   resizeTitle: 'Drag to resize the panel',
   resizeAria: 'Resize sidebar',
+  collapseSidebar: 'Collapse sidebar',
+  expandSidebar: 'Show sidebar',
   canvasTitle: 'Diagram canvas',
   canvasReady: 'Ready to build a process',
   canvasSummary: (nodes, flows) => `${nodes} elements · ${flows} flows`,
@@ -394,6 +398,8 @@ const russian: StudioCopy = {
   footerWorkflow: 'ЛОГИКА · СХЕМА · ЭКСПОРТ',
   resizeTitle: 'Зажмите, чтобы изменить размер',
   resizeAria: 'Изменить ширину панели',
+  collapseSidebar: 'Свернуть панель',
+  expandSidebar: 'Показать панель',
   canvasTitle: 'Холст диаграммы',
   canvasReady: 'Готов к построению процесса',
   canvasSummary: (nodes, flows) => `${nodes} элементов · ${flows} потоков`,

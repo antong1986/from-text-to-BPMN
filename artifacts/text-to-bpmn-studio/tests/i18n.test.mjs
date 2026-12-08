@@ -18,6 +18,10 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("ru").clearCanvasConfirmMessage, "Диаграмма будет удалена без возврата");
   assert.equal(getUiText("ru").clearCanvasConfirmCancel, "Отмена");
   assert.equal(getUiText("ru").clearCanvasConfirmDelete, "Удалить");
+  assert.equal(getUiText("en").collapseSidebar, "Collapse sidebar");
+  assert.equal(getUiText("en").expandSidebar, "Show sidebar");
+  assert.equal(getUiText("ru").collapseSidebar, "Свернуть панель");
+  assert.equal(getUiText("ru").expandSidebar, "Показать панель");
 });
 
 test("validator conversation language follows the process description, not the interface locale", () => {

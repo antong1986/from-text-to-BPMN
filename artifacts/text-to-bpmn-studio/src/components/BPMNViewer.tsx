@@ -13,6 +13,7 @@ type Viewbox = {x:number;y:number;width:number;height:number;scale:number};
 type CanvasApi = {
   zoom: (value:string|number)=>void;
   viewbox: (box?:Omit<Viewbox,'scale'>)=>Viewbox;
+  resized: ()=>void;
   addMarker: (id:string,marker:string)=>void;
   removeMarker: (id:string,marker:string)=>void;
 };
@@ -48,6 +49,7 @@ export default function BPMNViewer({
   language,
   onXmlChange,
   onRegisterXmlFlush,
+  onRegisterCanvasResize,
   onRegisterSelectionEditor,
   selectionMode=false,
   highlightedIds=[],
@@ -59,6 +61,7 @@ export default function BPMNViewer({
   language:Language;
   onXmlChange:(xml:string)=>void;
   onRegisterXmlFlush:(flush:(()=>Promise<string>)|null)=>void;
+  onRegisterCanvasResize:(resize:(()=>void)|null)=>void;
   onRegisterSelectionEditor?:(editor:((operations:BpmnSelectionOperation[])=>Promise<string>)|null)=>void;
   selectionMode?:boolean;
   highlightedIds?:string[];
@@ -75,6 +78,7 @@ export default function BPMNViewer({
   const languageRef = useRef(language);
   const onXmlChangeRef = useRef(onXmlChange);
   const onRegisterXmlFlushRef = useRef(onRegisterXmlFlush);
+  const onRegisterCanvasResizeRef = useRef(onRegisterCanvasResize);
   const onRegisterSelectionEditorRef = useRef(onRegisterSelectionEditor);
   const importing = useRef(false);
   const importRequestId = useRef(0);
@@ -98,6 +102,7 @@ export default function BPMNViewer({
   languageRef.current=language;
   onXmlChangeRef.current=onXmlChange;
   onRegisterXmlFlushRef.current=onRegisterXmlFlush;
+  onRegisterCanvasResizeRef.current=onRegisterCanvasResize;
   onRegisterSelectionEditorRef.current=onRegisterSelectionEditor;
   useEffect(()=>{
     if(!host.current) return;
@@ -112,6 +117,8 @@ export default function BPMNViewer({
       ],
     });
     modeler.current=instance;
+    const canvas=instance.get<CanvasApi>('canvas');
+    onRegisterCanvasResizeRef.current(()=>canvas.resized());
     setModelerReady(true);
     const eventBus=instance.get('eventBus') as EventBusApi;
     const flushXml=async()=>{
@@ -206,6 +213,7 @@ export default function BPMNViewer({
       if(exportTimer.current!==undefined)window.clearTimeout(exportTimer.current);
       onRegisterSelectionEditorRef.current?.(null);
       onRegisterXmlFlushRef.current(null);
+      onRegisterCanvasResizeRef.current(null);
       instance.destroy();
       modeler.current=null;
     };
