@@ -22,6 +22,8 @@ test("English is the default locale and both interface dictionaries are availabl
   assert.equal(getUiText("en").expandSidebar, "Show sidebar");
   assert.equal(getUiText("ru").collapseSidebar, "Свернуть панель");
   assert.equal(getUiText("ru").expandSidebar, "Показать панель");
+  assert.equal(getUiText("en").cjmDownloadPng, "Download PNG (2x)");
+  assert.equal(getUiText("ru").cjmDownloadPng, "Скачать PNG");
 });
 
 test("validator conversation language follows the process description, not the interface locale", () => {

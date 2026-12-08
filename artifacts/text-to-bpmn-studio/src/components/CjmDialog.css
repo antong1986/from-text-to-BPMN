@@ -10,10 +10,11 @@
 .cjm-toolbar { display:flex; flex:none; align-items:center; justify-content:space-between; gap:12px; min-height:48px; padding:7px 20px; border-bottom:1px solid #e4eae6; background:#fdfefb; }
 .cjm-toolbar-note { overflow:hidden; color:#83918c; font:10px var(--app-font-mono); text-overflow:ellipsis; white-space:nowrap; }
 .cjm-export-actions { display:flex; flex:none; gap:7px; }
-.cjm-export-actions button { display:inline-flex; align-items:center; gap:6px; min-height:30px; border:1px solid #d9e0dd; border-radius:7px; padding:6px 9px; background:#fff; color:#53635f; font-size:10px; font-weight:600; transition:background .16s,border-color .16s; }
+.cjm-export-actions button { display:inline-flex; min-width:0; align-items:center; justify-content:center; gap:6px; min-height:30px; border:1px solid #d9e0dd; border-radius:7px; padding:6px 9px; background:#fff; color:#53635f; font-size:10px; font-weight:600; transition:background .16s,border-color .16s; }
 .cjm-export-actions button:hover:not(:disabled) { border-color:#a9beb3; background:#f0f6f2; color:#267166; }
 .cjm-export-actions button:disabled { cursor:not-allowed; opacity:.45; }
 .cjm-body { min-height:0; overflow:auto; padding:17px 20px 23px; overscroll-behavior:contain; }
+.cjm-export-capture { width:100%; background:transparent; }
 .cjm-persona-card { display:grid; grid-template-columns:42px minmax(190px,1fr) minmax(220px,.9fr); align-items:center; gap:14px; border:1px solid #dce7df; border-radius:12px; padding:14px 16px; background:#edf5ef; }
 .cjm-persona-monogram { display:grid; width:40px; height:40px; place-items:center; border:1px solid #bfd8ca; border-radius:11px; background:#dcece2; color:#347567; font:700 17px var(--app-font-display); }
 .cjm-persona-main { min-width:0; }
@@ -85,4 +86,6 @@
   .cjm-matrix thead th,.cjm-matrix td,.cjm-matrix .cjm-row-label { padding:10px; }
   .cjm-scroll-hint { text-align:left; }
 }
+.cjm-export-capture.cjm-exporting .cjm-persona-card { grid-template-columns:42px minmax(190px,1fr) minmax(220px,.9fr); }
+.cjm-export-capture.cjm-exporting .cjm-persona-goal { grid-column:auto; border-top:0; border-left:1px solid #d4e3d9; padding:0 0 0 16px; }
 @media (prefers-reduced-motion:reduce) { .cjm-loading-lines i { animation:none; } }

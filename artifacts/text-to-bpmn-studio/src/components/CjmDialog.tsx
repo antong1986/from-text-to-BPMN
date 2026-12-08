@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Download, X } from 'lucide-react';
+import { toPng } from 'html-to-image';
 import type { BpmnCjmResponse } from '@workspace/api-client-react';
 import type { Language, StudioCopy } from '../i18n';
 import { downloadFile } from '../utils/downloadFile';
@@ -32,6 +33,8 @@ function EmotionIndicator({ description, score, emoji, label, testId }: { descri
 
 export default function CjmDialog({ open, loading, error, data, language, copy, onOpenChange, onRetry }: Props) {
   const [exportError, setExportError] = useState('');
+  const [isPngExporting, setIsPngExporting] = useState(false);
+  const exportRef = useRef<HTMLDivElement>(null);
   const canExport = Boolean(data?.hasHumanPersona && data.persona && data.stages.length);
   const downloadMarkdown = () => {
     if (!data || !canExport) return;
@@ -44,6 +47,67 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
     setExportError('');
     try { downloadFile(buildCjmCsv(data, copy), 'text/csv;charset=UTF-8', 'customer-journey-map.csv'); }
     catch { setExportError(copy.cjmGenerationError); }
+  };
+  const downloadPng = async () => {
+    const capture = exportRef.current;
+    const matrixScroll = capture?.querySelector<HTMLElement>('[data-testid="scroll-cjm-matrix"]');
+    const matrix = capture?.querySelector<HTMLElement>('[data-testid="table-cjm-stages"]');
+    if (!capture || !matrixScroll || !matrix || !canExport || isPngExporting) return;
+
+    setIsPngExporting(true);
+    setExportError('');
+    const originalCaptureStyles = {
+      width: capture.style.width,
+      minWidth: capture.style.minWidth,
+      maxWidth: capture.style.maxWidth,
+      padding: capture.style.padding,
+      backgroundColor: capture.style.backgroundColor,
+      boxSizing: capture.style.boxSizing,
+    };
+    const originalScrollStyles = {
+      width: matrixScroll.style.width,
+      minWidth: matrixScroll.style.minWidth,
+      maxWidth: matrixScroll.style.maxWidth,
+      overflow: matrixScroll.style.overflow,
+      overflowX: matrixScroll.style.overflowX,
+    };
+
+    try {
+      const tableWidth = Math.max(matrix.scrollWidth, matrixScroll.scrollWidth);
+      const expandedScrollWidth = tableWidth + 2;
+      const captureWidth = expandedScrollWidth + 48;
+      capture.style.width = `${captureWidth}px`;
+      capture.style.minWidth = `${captureWidth}px`;
+      capture.style.maxWidth = 'none';
+      capture.style.padding = '24px';
+      capture.style.backgroundColor = '#ffffff';
+      capture.style.boxSizing = 'border-box';
+      capture.classList.add('cjm-exporting');
+      matrixScroll.style.width = `${expandedScrollWidth}px`;
+      matrixScroll.style.minWidth = `${expandedScrollWidth}px`;
+      matrixScroll.style.maxWidth = 'none';
+      matrixScroll.style.overflow = 'visible';
+      matrixScroll.style.overflowX = 'visible';
+
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const image = await toPng(capture, {
+        pixelRatio: 2,
+        backgroundColor: '#ffffff',
+        cacheBust: true,
+        width: captureWidth,
+        height: capture.scrollHeight,
+      });
+      const imageBlob = await (await fetch(image)).blob();
+      downloadFile(imageBlob, 'image/png', 'customer-journey-map.png');
+    } catch (cause) {
+      console.error('Could not export the Customer Journey Map as PNG.', cause);
+      setExportError(copy.cjmExportPngError);
+    } finally {
+      Object.assign(capture.style, originalCaptureStyles);
+      capture.classList.remove('cjm-exporting');
+      Object.assign(matrixScroll.style, originalScrollStyles);
+      setIsPngExporting(false);
+    }
   };
   const rowDefinitions = [
     { key: 'actions', label: copy.cjmActions },
@@ -77,6 +141,9 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
               <button type="button" onClick={downloadCsv} disabled={!canExport} title={copy.cjmExportCsvTitle} data-testid="button-download-cjm-csv">
                 <Download size={13} aria-hidden="true" />{copy.cjmDownloadCsv}
               </button>
+              <button type="button" onClick={() => void downloadPng()} disabled={!canExport || isPngExporting} title={copy.cjmExportPngTitle} data-testid="button-download-cjm-png">
+                <Download size={13} aria-hidden="true" />{isPngExporting ? copy.cjmDownloadingPng : copy.cjmDownloadPng}
+              </button>
             </div>
           </div>
           <main className="cjm-body">
@@ -102,40 +169,42 @@ export default function CjmDialog({ open, loading, error, data, language, copy, 
                   </section>
                 ) : (
                   <>
-                    <section className="cjm-persona-card" data-testid="card-cjm-persona">
-                      <div className="cjm-persona-monogram" aria-hidden="true">{data.persona.name.trim().charAt(0).toLocaleUpperCase()}</div>
-                      <div className="cjm-persona-main">
-                        <span className="cjm-persona-label">{copy.cjmPersona}</span>
-                        <h3 data-testid="text-cjm-persona-name">{data.persona.name}</h3>
-                        <p>{data.persona.summary}</p>
-                      </div>
-                      <div className="cjm-persona-goal"><span>{copy.cjmGoal}</span><p>{data.persona.goal}</p></div>
-                    </section>
-                    {data.message && <p className="cjm-result-note" data-testid="text-cjm-message">{data.message}</p>}
-                    <div className="cjm-matrix-scroll" role="region" aria-label={copy.cjmTitle} tabIndex={0} data-testid="scroll-cjm-matrix">
-                      <table className="cjm-matrix" data-testid="table-cjm-stages">
-                        <thead>
-                        <tr><th className="cjm-row-label cjm-corner">{copy.cjmStage}</th>
-                            {data.stages.map((stage, index) => <th key={`${stage.stage}-${index}`} data-testid={`cjm-stage-heading-${index}`}><span className="cjm-stage-index">{String(index + 1).padStart(2, '0')}</span><span>{stage.stage}</span></th>)}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rowDefinitions.map(({ key, label }) => (
-                            <tr key={key}>
-                              <th scope="row" className="cjm-row-label">{label}</th>
-                              {data.stages.map((stage, index) => (
-                                <td key={`${key}-${index}`} data-testid={`cjm-cell-${key}-${index}`}>
-                                  {key === 'emotions'
-                                     ? <EmotionIndicator description={stage.emotions.description} score={stage.emotions.score} emoji={stage.emotions.emoji} label={copy.cjmScore} testId={`cjm-emotion-${index}`} />
-                                    : stage[key].length
-                                       ? <ul className="cjm-cell-list">{stage[key].map((item, itemIndex) => <li key={`${index}-${itemIndex}`} data-testid={`cjm-list-item-${key}-${index}-${itemIndex}`}>{item}</li>)}</ul>
-                                      : <span className="cjm-empty-cell">{copy.cjmEmptyCell}</span>}
-                                </td>
-                              ))}
+                    <div ref={exportRef} className="cjm-export-capture" data-testid="cjm-export-capture">
+                      <section className="cjm-persona-card" data-testid="card-cjm-persona">
+                        <div className="cjm-persona-monogram" aria-hidden="true">{data.persona.name.trim().charAt(0).toLocaleUpperCase()}</div>
+                        <div className="cjm-persona-main">
+                          <span className="cjm-persona-label">{copy.cjmPersona}</span>
+                          <h3 data-testid="text-cjm-persona-name">{data.persona.name}</h3>
+                          <p>{data.persona.summary}</p>
+                        </div>
+                        <div className="cjm-persona-goal"><span>{copy.cjmGoal}</span><p>{data.persona.goal}</p></div>
+                      </section>
+                      {data.message && <p className="cjm-result-note" data-testid="text-cjm-message">{data.message}</p>}
+                      <div className="cjm-matrix-scroll" role="region" aria-label={copy.cjmTitle} tabIndex={0} data-testid="scroll-cjm-matrix">
+                        <table className="cjm-matrix" data-testid="table-cjm-stages">
+                          <thead>
+                          <tr><th className="cjm-row-label cjm-corner">{copy.cjmStage}</th>
+                              {data.stages.map((stage, index) => <th key={`${stage.stage}-${index}`} data-testid={`cjm-stage-heading-${index}`}><span className="cjm-stage-index">{String(index + 1).padStart(2, '0')}</span><span>{stage.stage}</span></th>)}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {rowDefinitions.map(({ key, label }) => (
+                              <tr key={key}>
+                                <th scope="row" className="cjm-row-label">{label}</th>
+                                {data.stages.map((stage, index) => (
+                                  <td key={`${key}-${index}`} data-testid={`cjm-cell-${key}-${index}`}>
+                                    {key === 'emotions'
+                                       ? <EmotionIndicator description={stage.emotions.description} score={stage.emotions.score} emoji={stage.emotions.emoji} label={copy.cjmScore} testId={`cjm-emotion-${index}`} />
+                                      : stage[key].length
+                                         ? <ul className="cjm-cell-list">{stage[key].map((item, itemIndex) => <li key={`${index}-${itemIndex}`} data-testid={`cjm-list-item-${key}-${index}-${itemIndex}`}>{item}</li>)}</ul>
+                                        : <span className="cjm-empty-cell">{copy.cjmEmptyCell}</span>}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                     <div className="cjm-scroll-hint" aria-hidden="true">{language === 'ru' ? 'Прокрутите карту по горизонтали' : 'Scroll horizontally to explore each stage'}</div>
                   </>
