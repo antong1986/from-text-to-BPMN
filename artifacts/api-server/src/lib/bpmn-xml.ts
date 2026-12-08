@@ -119,6 +119,43 @@ export async function ensureBpmnElementLabels(
     return cleaned;
   }
 
+  const rootWithProcesses = rootElement as unknown as {
+    rootElements?: Array<{
+      $type?: string;
+      flowElements?: Array<{
+        $type?: string;
+        id?: string;
+        sourceRef?: { id?: string };
+        targetRef?: { id?: string };
+      }>;
+    }>;
+  };
+  const incomingByNodeId = new Map<string, number>();
+  const outgoingByNodeId = new Map<string, number>();
+  for (const process of (rootWithProcesses.rootElements ?? [])
+    .filter((element) => element.$type === "bpmn:Process")) {
+    for (const flow of process.flowElements ?? []) {
+      if (flow.$type !== "bpmn:SequenceFlow") continue;
+      const sourceId = flow.sourceRef?.id;
+      const targetId = flow.targetRef?.id;
+      if (sourceId) outgoingByNodeId.set(sourceId, (outgoingByNodeId.get(sourceId) ?? 0) + 1);
+      if (targetId) incomingByNodeId.set(targetId, (incomingByNodeId.get(targetId) ?? 0) + 1);
+    }
+  }
+  const mergingGatewayIds = new Set(
+    (rootWithProcesses.rootElements ?? [])
+      .filter((element) => element.$type === "bpmn:Process")
+      .flatMap((process) => process.flowElements ?? [])
+      .filter((element) =>
+        typeof element.$type === "string" &&
+        element.$type.endsWith("Gateway") &&
+        (incomingByNodeId.get(element.id ?? "") ?? 0) > 1 &&
+        (outgoingByNodeId.get(element.id ?? "") ?? 0) <= 1 &&
+        typeof element.id === "string",
+      )
+      .map((element) => element.id as string),
+  );
+
   const visited = new WeakSet<object>();
   const typeCounts = new Map<string, number>();
   let changed = false;
@@ -135,7 +172,15 @@ export async function ensureBpmnElementLabels(
       typeCounts.set(type, laneIndex);
       element.name = language === "ru" ? `Дорожка ${laneIndex}` : `Lane ${laneIndex}`;
       changed = true;
-    } else if (/^bpmn:.*(?:Event|Task|Gateway|SubProcess)$/.test(type) && !element.name?.trim()) {
+    } else if (type.endsWith("Gateway") && element.id && mergingGatewayIds.has(element.id)) {
+      if (element.name !== undefined) {
+        delete element.name;
+        changed = true;
+      }
+    } else if (
+      /^bpmn:.*(?:Event|Task|Gateway|SubProcess)$/.test(type) &&
+      !element.name?.trim()
+    ) {
       const index = (typeCounts.get(type) ?? 0) + 1;
       typeCounts.set(type, index);
       element.name = readableBpmnIdLabel(element.id, language) ??
@@ -203,6 +248,407 @@ function segmentIntersectsBounds(
         start.x <= right &&
         Math.max(start.y, end.y) >= bounds.y &&
         Math.min(start.y, end.y) <= bottom;
+}
+
+const BPMN_LANE_VERTICAL_PADDING = 40;
+const BPMN_LANE_MIN_HEIGHT = 150;
+const BPMN_LANE_RIGHT_PADDING = 150;
+
+type MutableShape = MutableBpmnElement & {
+  bpmnElement?: { id?: string };
+  bounds?: ShapeBounds;
+};
+
+type MutableEdge = MutableBpmnElement & {
+  bpmnElement?: { id?: string };
+  waypoint?: BpmnPoint[];
+};
+
+function compressOrthogonalPoints(points: BpmnPoint[]): BpmnPoint[] {
+  const compact = points.filter((point, index) =>
+    index === 0 || point.x !== points[index - 1].x || point.y !== points[index - 1].y,
+  );
+  for (let index = compact.length - 2; index > 0; index -= 1) {
+    const previous = compact[index - 1];
+    const current = compact[index];
+    const next = compact[index + 1];
+    if (
+      (previous.x === current.x && current.x === next.x) ||
+      (previous.y === current.y && current.y === next.y)
+    ) {
+      compact.splice(index, 1);
+    }
+  }
+  return compact;
+}
+
+function routeIsClear(points: BpmnPoint[], obstacles: ShapeBounds[]): boolean {
+  return points.slice(1).every((point, index) =>
+    !obstacles.some((bounds) =>
+      segmentIntersectsBounds(points[index], point, bounds),
+    ),
+  );
+}
+
+function routeBetweenShapes(
+  source: ShapeBounds,
+  target: ShapeBounds,
+  obstacles: ShapeBounds[],
+): BpmnPoint[] {
+  const sourceCenterY = source.y + source.height / 2;
+  const targetCenterY = target.y + target.height / 2;
+  const forward = source.x + source.width <= target.x;
+  const start = {
+    x: forward ? source.x + source.width : source.x,
+    y: sourceCenterY,
+  };
+  const end = {
+    x: forward ? target.x - 2 : target.x + target.width + 2,
+    y: targetCenterY,
+  };
+  const unrelated = obstacles.filter((bounds) => bounds !== source && bounds !== target);
+
+  if (forward && sourceCenterY === targetCenterY && routeIsClear([start, end], unrelated)) {
+    return [start, end];
+  }
+
+  if (forward) {
+    const gap = end.x - start.x;
+    for (let offset = 20; offset < gap - 20; offset += 20) {
+      const corridorX = start.x + offset;
+      const route = compressOrthogonalPoints([
+        start,
+        { x: corridorX, y: sourceCenterY },
+        { x: corridorX, y: targetCenterY },
+        end,
+      ]);
+      if (route.length >= 2 && routeIsClear(route, unrelated)) return route;
+    }
+  } else {
+    const minX = Math.min(source.x, target.x);
+    for (let offset = 20; offset <= 120; offset += 20) {
+      const corridorX = minX - offset;
+      const route = compressOrthogonalPoints([
+        start,
+        { x: corridorX, y: sourceCenterY },
+        { x: corridorX, y: targetCenterY },
+        end,
+      ]);
+      if (route.length >= 2 && routeIsClear(route, unrelated)) return route;
+    }
+  }
+
+  const minY = Math.min(...obstacles.map((bounds) => bounds.y), source.y, target.y);
+  const maxBottom = Math.max(
+    ...obstacles.map((bounds) => bounds.y + bounds.height),
+    source.y + source.height,
+    target.y + target.height,
+  );
+  const direction = forward ? 1 : -1;
+  const outerX1 = start.x + direction * 20;
+  const outerX2 = end.x - direction * 20;
+  for (const corridorY of [minY - 30, maxBottom + 30]) {
+    const route = compressOrthogonalPoints([
+      start,
+      { x: outerX1, y: sourceCenterY },
+      { x: outerX1, y: corridorY },
+      { x: outerX2, y: corridorY },
+      { x: outerX2, y: targetCenterY },
+      end,
+    ]);
+    if (route.length >= 2 && routeIsClear(route, unrelated)) return route;
+  }
+
+  return compressOrthogonalPoints([
+    start,
+    { x: outerX1, y: sourceCenterY },
+    { x: outerX1, y: targetCenterY },
+    end,
+  ]);
+}
+
+/**
+ * Fit horizontal lane and participant shapes around their flow nodes. Branch
+ * rows determine each lane's height; subsequent lanes and their node shapes
+ * move down together when a lane needs more room.
+ */
+export async function normalizeBpmnLaneAndPoolBounds(xml: string): Promise<string> {
+  let rootElement: Awaited<ReturnType<typeof moddle.fromXML>>["rootElement"];
+  try {
+    ({ rootElement } = await moddle.fromXML(xml));
+  } catch {
+    return xml;
+  }
+
+  type LaneData = MutableBpmnElement & {
+    flowNodeRef?: Array<{ id?: string } | string>;
+  };
+  type ProcessData = MutableBpmnElement & {
+    flowElements?: MutableBpmnElement[];
+    laneSets?: Array<{ lanes?: LaneData[] }>;
+  };
+  type ParticipantData = MutableBpmnElement & {
+    processRef?: { id?: string };
+  };
+  type CollaborationData = MutableBpmnElement & {
+    participants?: ParticipantData[];
+  };
+  type PlaneData = MutableBpmnElement & {
+    bpmnElement?: { id?: string };
+    planeElement?: MutableBpmnElement[];
+  };
+  type DiagramData = MutableBpmnElement & {
+    plane?: PlaneData;
+  };
+  type RootData = MutableBpmnElement & {
+    rootElements?: MutableBpmnElement[];
+    diagrams?: DiagramData[];
+  };
+
+  const root = rootElement as unknown as RootData;
+  const processes = (root.rootElements ?? [])
+    .filter((element) => element.$type === "bpmn:Process") as ProcessData[];
+  const collaborations = (root.rootElements ?? [])
+    .filter((element) => element.$type === "bpmn:Collaboration") as CollaborationData[];
+  const diagram = (root.diagrams ?? []).find(
+    (element) => element.$type === "bpmndi:BPMNDiagram",
+  );
+  const plane = diagram?.plane;
+  const planeElements = plane?.planeElement;
+  if (!plane || !planeElements?.length) return xml;
+
+  const mutableModdle = moddle as unknown as {
+    create(type: string, properties: Record<string, unknown>): unknown;
+    toXML(element: unknown, options: { format: boolean }): Promise<{ xml: string }>;
+  };
+  const shapeByElementId = new Map<string, MutableShape>();
+  const existingDiIds = new Set<string>();
+  for (const element of planeElements) {
+    if (typeof element.id === "string") existingDiIds.add(element.id);
+    if (element.$type !== "bpmndi:BPMNShape") continue;
+    const shape = element as MutableShape;
+    if (shape.bpmnElement?.id) shapeByElementId.set(shape.bpmnElement.id, shape);
+  }
+
+  const edgeByFlowId = new Map<string, MutableEdge>();
+  for (const element of planeElements) {
+    if (element.$type !== "bpmndi:BPMNEdge") continue;
+    const edge = element as MutableEdge;
+    if (edge.bpmnElement?.id) edgeByFlowId.set(edge.bpmnElement.id, edge);
+  }
+
+  const setShapeBounds = (
+    element: MutableBpmnElement,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): void => {
+    const id = element.id;
+    if (!id) return;
+    let shape = shapeByElementId.get(id);
+    if (!shape) {
+      let diId = `BPMNShape_${id}`;
+      let suffix = 2;
+      while (existingDiIds.has(diId)) {
+        diId = `BPMNShape_${id}_${suffix}`;
+        suffix += 1;
+      }
+      existingDiIds.add(diId);
+      shape = mutableModdle.create("bpmndi:BPMNShape", {
+        id: diId,
+        bpmnElement: element,
+      }) as MutableShape;
+      planeElements.push(shape);
+      shapeByElementId.set(id, shape);
+    }
+    const current = shape.bounds;
+    if (
+      current?.x === x &&
+      current.y === y &&
+      current.width === width &&
+      current.height === height
+    ) {
+      return;
+    }
+    shape.bounds = mutableModdle.create("dc:Bounds", { x, y, width, height }) as ShapeBounds;
+    changed = true;
+  };
+
+  let changed = false;
+  const movedNodeIds = new Map<string, number>();
+  let documentBottom = 0;
+
+  for (const process of processes) {
+    const lanes = (process.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
+    if (!lanes.length) continue;
+    const processNodes = (process.flowElements ?? []).filter(
+      (element) => element.$type !== "bpmn:SequenceFlow" && element.id,
+    );
+    const processNodeIds = new Set(processNodes.map((node) => node.id as string));
+    const processBounds = processNodes
+      .map((node) => node.id ? shapeByElementId.get(node.id)?.bounds : undefined)
+      .filter((bounds): bounds is ShapeBounds =>
+        Boolean(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)),
+      );
+    if (!processBounds.length) continue;
+
+    const globalLeft = Math.min(...processBounds.map((bounds) => bounds.x)) - 60;
+    const globalRight = Math.max(...processBounds.map((bounds) => bounds.x + bounds.width));
+    let laneCursorY = Math.max(documentBottom, Math.min(...processBounds.map((bounds) => bounds.y)) - BPMN_LANE_VERTICAL_PADDING);
+    let firstLaneY = laneCursorY;
+    const assignedNodeIds = new Set<string>();
+    const laneRightEdges: number[] = [];
+
+    for (const lane of lanes) {
+      const nodeIds = (lane.flowNodeRef ?? [])
+        .map((reference) => typeof reference === "string" ? reference : reference.id)
+        .filter((id): id is string => Boolean(id && processNodeIds.has(id) && !assignedNodeIds.has(id)));
+      nodeIds.forEach((id) => assignedNodeIds.add(id));
+      const laneBounds = nodeIds
+        .map((id) => shapeByElementId.get(id)?.bounds)
+        .filter((bounds): bounds is ShapeBounds =>
+          Boolean(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)),
+        );
+      const currentMinY = laneBounds.length
+        ? Math.min(...laneBounds.map((bounds) => bounds.y))
+        : laneCursorY + BPMN_LANE_VERTICAL_PADDING;
+      const currentMaxBottom = laneBounds.length
+        ? Math.max(...laneBounds.map((bounds) => bounds.y + bounds.height))
+        : currentMinY + BPMN_LANE_MIN_HEIGHT - BPMN_LANE_VERTICAL_PADDING * 2;
+      const naturalTop = Math.max(0, currentMinY - BPMN_LANE_VERTICAL_PADDING);
+      const laneTop = Math.max(laneCursorY, naturalTop);
+      const deltaY = laneTop + BPMN_LANE_VERTICAL_PADDING - currentMinY;
+
+      if (deltaY !== 0) {
+        for (const id of nodeIds) {
+          const shape = shapeByElementId.get(id);
+          if (!shape?.bounds) continue;
+          shape.bounds.y += deltaY;
+          movedNodeIds.set(id, (movedNodeIds.get(id) ?? 0) + deltaY);
+          changed = true;
+        }
+      }
+
+      const maxBottom = currentMaxBottom + deltaY;
+      const laneHeight = Math.max(
+        BPMN_LANE_MIN_HEIGHT,
+        maxBottom - (currentMinY + deltaY) + BPMN_LANE_VERTICAL_PADDING * 2,
+      );
+      const laneRight = laneBounds.length
+        ? Math.max(...laneBounds.map((bounds) => bounds.x + bounds.width))
+        : globalRight;
+      laneRightEdges.push(laneRight);
+      setShapeBounds(
+        lane,
+        globalLeft,
+        laneTop,
+        laneRight + BPMN_LANE_RIGHT_PADDING - globalLeft,
+        laneHeight,
+      );
+      laneCursorY = laneTop + laneHeight;
+    }
+
+    let collaboration = collaborations.find((entry) =>
+      entry.participants?.some((participant) => participant.processRef?.id === process.id),
+    ) ?? collaborations[0];
+    if (!collaboration) {
+      const ids = new Set((root.rootElements ?? []).map((element) => element.id).filter(Boolean));
+      let collaborationId = "Collaboration_Generated";
+      let suffix = 2;
+      while (ids.has(collaborationId)) {
+        collaborationId = `Collaboration_Generated_${suffix}`;
+        suffix += 1;
+      }
+      collaboration = mutableModdle.create("bpmn:Collaboration", {
+        id: collaborationId,
+        participants: [],
+      }) as CollaborationData;
+      root.rootElements ??= [];
+      root.rootElements.push(collaboration);
+      collaborations.push(collaboration);
+      changed = true;
+    }
+    let participant = collaboration.participants?.find(
+      (entry) => entry.processRef?.id === process.id,
+    );
+    if (!participant) {
+      const ids = new Set((root.rootElements ?? []).flatMap((element) => [
+        element.id,
+        ...((element as CollaborationData).participants ?? []).map((entry) => entry.id),
+      ]).filter(Boolean));
+      let participantId = `Participant_${process.id ?? "Generated"}`;
+      let suffix = 2;
+      while (ids.has(participantId)) {
+        participantId = `Participant_${process.id ?? "Generated"}_${suffix}`;
+        suffix += 1;
+      }
+      participant = mutableModdle.create("bpmn:Participant", {
+        id: participantId,
+        name: process.name ?? "",
+        processRef: process,
+      }) as ParticipantData;
+      collaboration.participants ??= [];
+      collaboration.participants.push(participant);
+      changed = true;
+    }
+    if (plane.bpmnElement?.id !== collaboration.id) {
+      plane.bpmnElement = collaboration;
+      changed = true;
+    }
+    const participantRight = Math.max(globalRight, ...laneRightEdges);
+    setShapeBounds(
+      participant,
+      globalLeft,
+      firstLaneY,
+      participantRight + BPMN_LANE_RIGHT_PADDING - globalLeft,
+      laneCursorY - firstLaneY,
+    );
+    documentBottom = Math.max(documentBottom, laneCursorY);
+
+    const obstacleBounds = processNodes
+      .map((node) => node.id ? shapeByElementId.get(node.id)?.bounds : undefined)
+      .filter((bounds): bounds is ShapeBounds => Boolean(bounds));
+    const flows = (process.flowElements ?? []).filter(
+      (element) => element.$type === "bpmn:SequenceFlow",
+    ) as Array<MutableBpmnElement & {
+      sourceRef?: { id?: string };
+      targetRef?: { id?: string };
+    }>;
+    for (const flow of flows) {
+      const flowId = flow.id;
+      const sourceId = flow.sourceRef?.id;
+      const targetId = flow.targetRef?.id;
+      const edge = flowId ? edgeByFlowId.get(flowId) : undefined;
+      const sourceBounds = sourceId ? shapeByElementId.get(sourceId)?.bounds : undefined;
+      const targetBounds = targetId ? shapeByElementId.get(targetId)?.bounds : undefined;
+      if (!edge || !sourceBounds || !targetBounds) continue;
+      const sourceShift = sourceId ? movedNodeIds.get(sourceId) ?? 0 : 0;
+      const targetShift = targetId ? movedNodeIds.get(targetId) ?? 0 : 0;
+      if (sourceShift === targetShift) {
+        if (sourceShift !== 0 && edge.waypoint?.length) {
+          edge.waypoint = edge.waypoint.map((point) =>
+            mutableModdle.create("dc:Point", { x: point.x, y: point.y + sourceShift }) as BpmnPoint,
+          );
+          changed = true;
+        }
+        continue;
+      }
+      const points = routeBetweenShapes(sourceBounds, targetBounds, obstacleBounds);
+      edge.waypoint = points.map((point) =>
+        mutableModdle.create("dc:Point", point) as BpmnPoint,
+      );
+      changed = true;
+    }
+  }
+
+  if (!changed) return xml;
+  try {
+    const serializedXml = (await mutableModdle.toXML(rootElement, { format: true })).xml;
+    return cleanAssistantXml(serializedXml);
+  } catch {
+    return xml;
+  }
 }
 
 /**
@@ -470,6 +916,35 @@ export async function validateBpmnXml(
   const nodeIds = new Set(flowNodes.map((element) => element.id).filter(
     (id): id is string => Boolean(id),
   ));
+  const processWithLanes = process as unknown as {
+    laneSets?: Array<{
+      lanes?: Array<{
+        id?: string;
+        flowNodeRef?: Array<{ id?: string } | string>;
+      }>;
+    }>;
+  };
+  const lanes = (processWithLanes.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
+  if (lanes.length > 0) {
+    const laneReferenceCount = new Map<string, number>();
+    for (const lane of lanes) {
+      for (const reference of lane.flowNodeRef ?? []) {
+        const nodeId = typeof reference === "string" ? reference : reference.id;
+        if (!nodeId || !nodeIds.has(nodeId)) {
+          return invalid(`Lane "${lane.id ?? "(без id)"}" ссылается на отсутствующий flowNode.`);
+        }
+        laneReferenceCount.set(nodeId, (laneReferenceCount.get(nodeId) ?? 0) + 1);
+      }
+    }
+    const incorrectlyAssignedNode = flowNodes.find((node) =>
+      !node.id || laneReferenceCount.get(node.id) !== 1,
+    );
+    if (incorrectlyAssignedNode) {
+      return invalid(
+        `Элемент "${incorrectlyAssignedNode.id ?? "(без id)"}" должен входить ровно в одну BPMN lane.`,
+      );
+    }
+  }
   if (!flowNodes.some((element) => element.$type === "bpmn:StartEvent")) {
     warnings.push("Не найдено начальное событие bpmn:StartEvent.");
   }
