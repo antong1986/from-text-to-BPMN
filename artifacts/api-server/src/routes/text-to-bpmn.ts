@@ -879,7 +879,7 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
       body: JSON.stringify({
         model,
         temperature: 0.1,
-        max_tokens: 2500,
+        max_tokens: 4000,
         messages: [
           {
             role: "system",
@@ -948,7 +948,7 @@ router.post("/generate-user-flow", checkBPMNLimits, async (req, res): Promise<vo
   try {
     parsed = parseBpmnUserFlowResponse(content);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : "OpenRouter returned an invalid JSON or Mermaid response.";
+    const reason = error instanceof Error ? error.message : "OpenRouter returned an invalid Mermaid response.";
     req.log.error({ event: "user_flow_generation_failed", model, status: 502, reason }, "OpenRouter User Flow parsing failed");
     res.status(502).json({ error: reason });
     return;

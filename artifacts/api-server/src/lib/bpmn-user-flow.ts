@@ -206,8 +206,9 @@ flowchart TD
 Requirements:
 - Generate only a process flow diagram; do not produce UI layouts, wireframes, or control specifications.
 - Group human actions under the BPMN roles supplied in lanes or pools. Do not invent roles.
-- Preserve role names exactly as supplied in the BPMN context; do not invent additional roles.
-- Use concise output with no filler. Represent BPMN tasks as short action steps, gateway branches with their conditions, and sequence flows as transitions.
+- Preserve role names exactly as supplied in the BPMN context; place each human action in the exact role indicated by its BPMN lane assignment. Never move a Customer action into a Seller lane or vice versa.
+- Use compact node labels of 3–6 words, with no long explanations or parenthetical asides. Keep the complete diagram to about 40–60 lines where process size allows; never omit a BPMN step or transition just to meet this target.
+- Represent BPMN tasks as short action steps, gateway branches with their conditions, and sequence flows as transitions. Declare each node and write its outgoing transitions immediately after it; do not postpone arrows until after all nodes.
 - Preserve sequence, branching conditions, and the meaning of the BPMN. Include automated steps when needed to preserve the process logic; do not invent actions.
 - The input is compact JSON, not XML. In it, p is a process name, pool is an optional participant name, r is the role-name list, n contains [node id, type, label, role index?], and e contains [source id, target id, optional branch condition]. Node types are U for human task, A for automated task, G for gateway, and E for event.
 - Begin with exactly flowchart TD and keep the process direction from top to bottom. Never use LR.
@@ -381,12 +382,11 @@ function extractMermaidDiagram(content: string): string {
 
 export function parseBpmnUserFlowResponse(content: string): unknown {
   const flowchart = sanitizeBpmnUserFlowMermaid(extractMermaidDiagram(content));
-  if (
-    !flowchart.trim() ||
-    !/^flowchart\s+TD\b/i.test(flowchart) ||
-    !flowchart.includes("-->")
-  ) {
+  if (!flowchart.trim() || !/^flowchart\s+TD\b/i.test(flowchart)) {
     throw new Error("OpenRouter returned an empty or unsupported Mermaid flowchart.");
+  }
+  if (!flowchart.includes("-->")) {
+    throw new Error("OpenRouter returned a User Flow diagram without transition arrows (-->) and it may be truncated. Please try again.");
   }
   return { mermaid: flowchart };
 }

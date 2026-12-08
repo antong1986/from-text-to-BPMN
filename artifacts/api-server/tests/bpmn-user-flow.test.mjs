@@ -128,6 +128,10 @@ test("language follows diagram labels and falls back to the interface language",
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Use only the one-way arrow -->/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Preserve every loop explicitly present in the BPMN/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /validation failures that return to a form or task for correction/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /exact role indicated by its BPMN lane assignment/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /3–6 words/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /40–60 lines/);
+  assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /outgoing transitions immediately after it/);
   assert.match(BPMN_USER_FLOW_SYSTEM_PROMPT, /Return ONLY clean Mermaid diagram code/);
   assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /Return only valid JSON/);
   assert.doesNotMatch(BPMN_USER_FLOW_SYSTEM_PROMPT, /screenRegistry|\bscreens?\b/i);
@@ -162,9 +166,13 @@ test("User Flow response extracts plain or fenced Mermaid instead of parsing a J
   for (const { input, expected } of normalizeCases) {
     assert.deepEqual(parseBpmnUserFlowResponse(input), { mermaid: expected });
   }
-  for (const mermaid of ["", `flowchart TD\n  A["No edge"]`, "sequenceDiagram\n  A->>B", `{"mermaid":"${valid}"}`]) {
+  for (const mermaid of ["", "sequenceDiagram\n  A->>B", `{"mermaid":"${valid}"}`]) {
     assert.throws(() => parseBpmnUserFlowResponse(mermaid), /flowchart TD|unsupported Mermaid flowchart/);
   }
+  assert.throws(
+    () => parseBpmnUserFlowResponse(`flowchart TD\n  action_review["Review request"]`),
+    /without transition arrows \(-->\).*may be truncated/,
+  );
   const sanitized = parseBpmnUserFlowResponse(`flowchart TD
   subgraph role_support[Support (agent)]
     action_review[Review [request] {now}]

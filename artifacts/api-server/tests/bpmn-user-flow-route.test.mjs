@@ -378,9 +378,12 @@ end`,
       assert.equal(user.freeGenerationsLeft, 0);
       assert.equal(queries.filter(({ query }) => query.startsWith("UPDATE users")).length, 1);
       assert.equal(providerRequest.model, "openai/gpt-4o-mini");
-      assert.equal(providerRequest.max_tokens, 2500);
+      assert.equal(providerRequest.max_tokens, 4000);
       assert.ok(timeoutValues.includes(120_000));
       assert.match(providerRequest.messages[0].content, /Return ONLY clean Mermaid diagram code/);
+      assert.match(providerRequest.messages[0].content, /exact role indicated by its BPMN lane assignment/);
+      assert.match(providerRequest.messages[0].content, /3–6 words/);
+      assert.match(providerRequest.messages[0].content, /outgoing transitions immediately after it/);
       assert.doesNotMatch(providerRequest.messages[0].content, /Return only valid JSON/);
       assert.match(providerRequest.messages[0].content, /ТОЛЬКО РУССКИЙ/);
       assert.match(providerRequest.messages[0].content, /Every outgoing edge from a diamond MUST have a short, visible branch label/);
@@ -389,6 +392,49 @@ end`,
       assert.deepEqual(compactContext.p[0].r, ["Клиент"]);
       assert.deepEqual(compactContext.p[0].n[0], ["n1", "U", "Подтвердить заявку", 0]);
       assert.equal(JSON.stringify(providerRequest).includes("BPMNDiagram"), false);
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+    AbortSignal.timeout = previousTimeout;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  }
+});
+
+test("User Flow endpoint returns a clear error when the model omits all transition arrows", async () => {
+  queries.length = 0;
+  const user = {
+    id: 42,
+    isWhitelisted: false,
+    isPremium: false,
+    premiumUntil: null,
+    freeGenerationsLeft: 1,
+  };
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const previousTimeout = AbortSignal.timeout;
+  const logEntries = [];
+  process.env.OPENROUTER_API_KEY = "synthetic-user-flow-key";
+  AbortSignal.timeout = () => new AbortController().signal;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://openrouter.ai/")) {
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: `flowchart TD\n  action_review["Review request"]` } }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return previousFetch(input, init);
+  };
+
+  try {
+    await withServer(createApp(user, logEntries), async (url) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xml, language: "en" }),
+      });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /without transition arrows \(-->\).*may be truncated/);
+      assert.ok(logEntries.some(({ fields }) => fields?.event === "user_flow_generation_failed"));
     });
   } finally {
     globalThis.fetch = previousFetch;
