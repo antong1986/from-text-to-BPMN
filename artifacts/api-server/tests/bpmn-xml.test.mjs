@@ -5,6 +5,7 @@ import { BpmnModdle } from "bpmn-moddle";
 import {
   buildBpmnSourceLanguageInstruction,
   buildBpmnCorrectionPrompt,
+  buildBpmnDiagramFromStructure,
   cleanAssistantXml,
   correctStraightMainAxisWaypoints,
   detectBpmnSourceLanguage,
@@ -12,6 +13,7 @@ import {
   hasBpmnLabelsInWrongLanguage,
   isCompleteBpmnXml,
   normalizeBpmnLaneAndPoolBounds,
+  stripBpmnDiagramSection,
   validateBpmnXml,
 } from "../src/lib/bpmn-xml.ts";
 import { generateBpmnXmlFromJson } from "../../text-to-bpmn-studio/src/utils/bpmnBuilder.ts";
@@ -40,20 +42,81 @@ const validXml = `<bpmn:definitions
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
-test("BPMN generation prompt preserves all detected roles and keeps merge gateways unnamed", () => {
+test("BPMN generation prompt keeps only logical XML and limits the diagram size", () => {
   const routeSource = readFileSync(new URL("../src/routes/bpmn.ts", import.meta.url), "utf8");
   assert.match(routeSource, /проанализируй весь документ, включая заголовки, шаги, скобки/);
   assert.match(routeSource, /два или более разных действующих лица/);
   assert.match(routeSource, /Не своди разные роли в один плоский процесс/);
   assert.match(routeSource, /не задавай name и не добавляй авто-подписи/);
-  assert.match(routeSource, /запасом не менее 40 px сверху и снизу/);
-  assert.match(routeSource, /плюс 150 px/);
-  assert.match(routeSource, /АГРЕГАЦИЯ ДЛЯ ДЛИННЫХ СПЕЦИФИКАЦИЙ/);
-  assert.match(routeSource, /оптимально 10–18 значимых шагов/);
+  assert.match(routeSource, /Не создавай BPMNDiagram, BPMNPlane, BPMNShape, BPMNEdge/);
+  assert.match(routeSource, /строго 8–15 ключевых бизнес-задач/);
+  assert.match(routeSource, /не более 5 шлюзов/);
   assert.match(routeSource, /max_tokens: 6_000/);
   assert.match(routeSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 120_000/);
   assert.match(routeSource, /OPENROUTER_TOTAL_TIMEOUT_MS = 120_000/);
   assert.match(routeSource, /MAX_PROMPT_LENGTH = 100_000/);
+});
+
+test("rebuilds BPMN DI from process structure and recovers a response cut inside BPMNDiagram", async () => {
+  const diagramStart = validXml.indexOf("  <bpmndi:BPMNDiagram");
+  const truncated = `${validXml.slice(0, diagramStart)}<bpmndi:BPMNDiagram id="Diagram_partial"><bpmndi:BPMNPlane`;
+  const logical = stripBpmnDiagramSection(truncated);
+  assert.equal(logical.removed, true);
+  assert.equal(logical.truncated, true);
+  assert.ok(logical.xml.endsWith("</bpmn:definitions>"));
+  assert.doesNotMatch(logical.xml, /BPMNDiagram/);
+
+  const rebuilt = await buildBpmnDiagramFromStructure(logical.xml);
+  assert.equal(await isCompleteBpmnXml(rebuilt), true);
+  assert.match(rebuilt, /<bpmndi:BPMNDiagram/);
+  assert.match(rebuilt, /<bpmndi:BPMNEdge/);
+});
+
+test("rebuilds lanes, participant bounds, and sequence-flow edges from logical BPMN", async () => {
+  const logical = `<bpmn:definitions
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_Lanes" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:collaboration id="Collaboration_Lanes">
+    <bpmn:participant id="Participant_Lanes" name="Process" processRef="Process_Lanes" />
+  </bpmn:collaboration>
+  <bpmn:process id="Process_Lanes">
+    <bpmn:laneSet id="LaneSet_Lanes">
+      <bpmn:lane id="Lane_Customer" name="Customer"><bpmn:flowNodeRef>Start_Lanes</bpmn:flowNodeRef><bpmn:flowNodeRef>Task_Customer</bpmn:flowNodeRef></bpmn:lane>
+      <bpmn:lane id="Lane_System" name="System"><bpmn:flowNodeRef>Task_System</bpmn:flowNodeRef><bpmn:flowNodeRef>End_Lanes</bpmn:flowNodeRef></bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Lanes" name="Start" />
+    <bpmn:userTask id="Task_Customer" name="Submit request" />
+    <bpmn:serviceTask id="Task_System" name="Process request" />
+    <bpmn:endEvent id="End_Lanes" name="End" />
+    <bpmn:sequenceFlow id="Flow_Lanes_1" sourceRef="Start_Lanes" targetRef="Task_Customer" />
+    <bpmn:sequenceFlow id="Flow_Lanes_2" sourceRef="Task_Customer" targetRef="Task_System" />
+    <bpmn:sequenceFlow id="Flow_Lanes_3" sourceRef="Task_System" targetRef="End_Lanes" />
+  </bpmn:process>
+</bpmn:definitions>`;
+
+  const rebuilt = await buildBpmnDiagramFromStructure(logical);
+  const normalized = await normalizeBpmnLaneAndPoolBounds(rebuilt);
+  assert.equal(await isCompleteBpmnXml(normalized), true);
+  const { rootElement } = await new BpmnModdle().fromXML(normalized);
+  const diagram = rootElement.diagrams.find((element) => element.$type === "bpmndi:BPMNDiagram");
+  const planeElements = diagram.plane.planeElement;
+  const shapeIds = new Set(
+    planeElements.filter((element) => element.$type === "bpmndi:BPMNShape")
+      .map((element) => element.bpmnElement.id),
+  );
+  const edgeIds = new Set(
+    planeElements.filter((element) => element.$type === "bpmndi:BPMNEdge")
+      .map((element) => element.bpmnElement.id),
+  );
+  for (const id of ["Start_Lanes", "Task_Customer", "Task_System", "End_Lanes", "Lane_Customer", "Lane_System", "Participant_Lanes"]) {
+    assert.ok(shapeIds.has(id), `expected a shape for ${id}`);
+  }
+  for (const id of ["Flow_Lanes_1", "Flow_Lanes_2", "Flow_Lanes_3"]) {
+    assert.ok(edgeIds.has(id), `expected an edge for ${id}`);
+  }
 });
 
 function straightMainAxisPairXml(

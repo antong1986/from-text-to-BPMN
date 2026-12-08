@@ -367,6 +367,214 @@ function routeBetweenShapes(
   ]);
 }
 
+export function stripBpmnDiagramSection(xml: string): {
+  xml: string;
+  removed: boolean;
+  truncated: boolean;
+} {
+  const diagramStart = /<(?:[A-Za-z_][\w.-]*:)?BPMNDiagram\b/i.exec(xml);
+  if (!diagramStart) return { xml, removed: false, truncated: false };
+
+  const tail = xml.slice(diagramStart.index);
+  const rootClosingTag = /<\/(?:[A-Za-z_][\w.-]*:)?definitions\s*>/i.exec(tail);
+  const logicalXml = xml.slice(0, diagramStart.index).trimEnd();
+  const closingTag = rootClosingTag?.[0] ?? "</bpmn:definitions>";
+  return {
+    xml: `${logicalXml}\n${closingTag}`,
+    removed: true,
+    truncated: !rootClosingTag,
+  };
+}
+
+/**
+ * Rebuild BPMN DI from the validated process structure. The model never needs
+ * to spend output tokens on coordinates, and this also repairs a response that
+ * was truncated after its process but inside BPMNDiagram.
+ */
+export async function buildBpmnDiagramFromStructure(xml: string): Promise<string> {
+  let rootElement: Awaited<ReturnType<typeof moddle.fromXML>>["rootElement"];
+  try {
+    ({ rootElement } = await moddle.fromXML(xml));
+  } catch {
+    return xml;
+  }
+
+  type LaneData = MutableBpmnElement & {
+    flowNodeRef?: Array<{ id?: string } | string>;
+  };
+  type ProcessData = MutableBpmnElement & {
+    flowElements?: MutableBpmnElement[];
+    laneSets?: Array<{ lanes?: LaneData[] }>;
+  };
+  type RootData = MutableBpmnElement & {
+    rootElements?: MutableBpmnElement[];
+    diagrams?: Array<MutableBpmnElement & { plane?: MutableBpmnElement }>;
+  };
+  type FlowData = MutableBpmnElement & {
+    sourceRef?: { id?: string };
+    targetRef?: { id?: string };
+  };
+
+  const root = rootElement as unknown as RootData;
+  const process = (root.rootElements ?? []).find(
+    (element) => element.$type === "bpmn:Process",
+  ) as ProcessData | undefined;
+  if (!process) return xml;
+
+  const flowElements = process.flowElements ?? [];
+  const nodes = flowElements.filter(
+    (element) => element.$type !== "bpmn:SequenceFlow" && element.id,
+  );
+  const flows = flowElements.filter(
+    (element) => element.$type === "bpmn:SequenceFlow",
+  ) as FlowData[];
+  if (!nodes.length) return xml;
+
+  const lanes = (process.laneSets ?? []).flatMap((laneSet) => laneSet.lanes ?? []);
+  const laneByNodeId = new Map<string, number>();
+  lanes.forEach((lane, laneIndex) => {
+    for (const reference of lane.flowNodeRef ?? []) {
+      const id = typeof reference === "string" ? reference : reference.id;
+      if (id && !laneByNodeId.has(id)) laneByNodeId.set(id, laneIndex);
+    }
+  });
+
+  const nodesById = new Map(nodes.map((node) => [node.id as string, node]));
+  const inDegree = new Map([...nodesById.keys()].map((id) => [id, 0]));
+  const nextById = new Map<string, string[]>();
+  for (const flow of flows) {
+    const from = flow.sourceRef?.id;
+    const to = flow.targetRef?.id;
+    if (!from || !to || !nodesById.has(from) || !nodesById.has(to)) continue;
+    nextById.set(from, [...(nextById.get(from) ?? []), to]);
+    inDegree.set(to, (inDegree.get(to) ?? 0) + 1);
+  }
+
+  const orderedNodes: MutableBpmnElement[] = [];
+  const queue = nodes
+    .filter((node) => node.id && inDegree.get(node.id) === 0)
+    .map((node) => node.id as string);
+  const visited = new Set<string>();
+  while (queue.length) {
+    const id = queue.shift();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const node = nodesById.get(id);
+    if (node) orderedNodes.push(node);
+    for (const nextId of nextById.get(id) ?? []) {
+      const degree = (inDegree.get(nextId) ?? 0) - 1;
+      inDegree.set(nextId, degree);
+      if (degree === 0) queue.push(nextId);
+    }
+  }
+  for (const node of nodes) {
+    if (node.id && !visited.has(node.id)) orderedNodes.push(node);
+  }
+
+  const mutableModdle = moddle as unknown as {
+    create(type: string, properties: Record<string, unknown>): unknown;
+    toXML(element: unknown, options: { format: boolean }): Promise<{ xml: string }>;
+  };
+  const rootIds = new Set(
+    (root.rootElements ?? []).flatMap((element) => [
+      element.id,
+      ...((element as ProcessData).flowElements ?? []).map((flowElement) => flowElement.id),
+      ...((element as ProcessData).laneSets ?? []).flatMap((laneSet) =>
+        laneSet.lanes?.map((lane) => lane.id) ?? [],
+      ),
+      ...((element as MutableBpmnElement & {
+        participants?: Array<{ id?: string }>;
+      }).participants ?? []).map((participant) => participant.id),
+    ]).filter((id): id is string => Boolean(id)),
+  );
+  const nextId = (base: string): string => {
+    let id = base;
+    let suffix = 2;
+    while (rootIds.has(id)) {
+      id = `${base}_${suffix}`;
+      suffix += 1;
+    }
+    rootIds.add(id);
+    return id;
+  };
+
+  const collaboration = (root.rootElements ?? []).find(
+    (element) => element.$type === "bpmn:Collaboration",
+  );
+  const diagramId = nextId("BPMNDiagram_Generated");
+  const planeId = nextId("BPMNPlane_Generated");
+  const planeElements: unknown[] = [];
+  const nodeShapes = new Map<string, ShapeBounds>();
+
+  orderedNodes.forEach((node, index) => {
+    const id = node.id as string;
+    const type = node.$type ?? "";
+    const width = type.includes("Gateway")
+      ? 50
+      : type === "bpmn:SubProcess"
+        ? 150
+        : type.endsWith("Task")
+          ? 110
+          : 36;
+    const height = type.includes("Gateway")
+      ? 50
+      : type === "bpmn:SubProcess"
+        ? 100
+        : type.endsWith("Task")
+          ? 80
+          : 36;
+    const laneIndex = laneByNodeId.get(id) ?? 0;
+    const centerX = 100 + index * 160;
+    const centerY = 120 + laneIndex * 220;
+    const bounds = {
+      x: centerX - width / 2,
+      y: centerY - height / 2,
+      width,
+      height,
+    };
+    const shape = mutableModdle.create("bpmndi:BPMNShape", {
+      id: nextId(`Shape_${id}`),
+      bpmnElement: node,
+      bounds: mutableModdle.create("dc:Bounds", bounds),
+    }) as MutableShape;
+    planeElements.push(shape);
+    nodeShapes.set(id, bounds);
+  });
+
+  const obstacles = [...nodeShapes.values()];
+  for (const flow of flows) {
+    if (!flow.id) continue;
+    const source = flow.sourceRef?.id ? nodeShapes.get(flow.sourceRef.id) : undefined;
+    const target = flow.targetRef?.id ? nodeShapes.get(flow.targetRef.id) : undefined;
+    const waypoints = source && target
+      ? routeBetweenShapes(source, target, obstacles)
+      : [];
+    const edge = mutableModdle.create("bpmndi:BPMNEdge", {
+      id: nextId(`Edge_${flow.id}`),
+      bpmnElement: flow,
+      waypoint: waypoints.map((point) => mutableModdle.create("dc:Point", point)),
+    });
+    planeElements.push(edge);
+  }
+
+  const plane = mutableModdle.create("bpmndi:BPMNPlane", {
+    id: planeId,
+    bpmnElement: collaboration ?? process,
+    planeElement: planeElements,
+  });
+  const diagram = mutableModdle.create("bpmndi:BPMNDiagram", {
+    id: diagramId,
+    plane,
+  });
+  root.diagrams = [diagram as MutableBpmnElement & { plane?: MutableBpmnElement }];
+
+  try {
+    return cleanAssistantXml((await mutableModdle.toXML(rootElement, { format: true })).xml);
+  } catch {
+    return xml;
+  }
+}
+
 /**
  * Fit horizontal lane and participant shapes around their flow nodes. Branch
  * rows determine each lane's height; subsequent lanes and their node shapes
