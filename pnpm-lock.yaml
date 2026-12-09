@@ -649,6 +649,9 @@ importers:
       '@workspace/api-client-react':
         specifier: workspace:*
         version: link:../../lib/api-client-react
+      '@xmldom/xmldom':
+        specifier: 0.8.15
+        version: 0.8.15
       bpmn-js:
         specifier: ^18.6.2
         version: 18.31.0

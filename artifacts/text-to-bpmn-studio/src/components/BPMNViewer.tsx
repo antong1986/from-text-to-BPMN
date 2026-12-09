@@ -4,6 +4,7 @@ import BpmnModeler from 'bpmn-js/lib/Modeler';
 import { Download } from 'lucide-react';
 import { downloadFile } from '../utils/downloadFile';
 import { embedBpmnXmlInSvg } from '../utils/svgToBpmnXml';
+import { prepareBpmnSvgForDownload } from '../utils/bpmnSvgExport';
 import { taskChooserPaletteModule } from './taskChooserPalette';
 import { getUiText, translateBpmnUi, type Language } from '../i18n';
 import { applyBpmnSelectionOperations } from '../utils/bpmnSelectionOperations';
@@ -428,7 +429,8 @@ export default function BPMNViewer({
         ]);
         if(!svgResult.svg||!xmlResult.xml)throw new Error();
         const svgWithSource=embedBpmnXmlInSvg(svgResult.svg,xmlResult.xml);
-        downloadFile(svgWithSource,'image/svg+xml;charset=UTF-8','diagram.svg');
+        const exportSvg=prepareBpmnSvgForDownload(svgWithSource);
+        downloadFile(exportSvg,'image/svg+xml;charset=UTF-8','diagram.svg');
       }
     }catch{setExportError(kind);}
   };
