@@ -34,3 +34,13 @@ subgraph role_1["Клиент"]
   check_balance -->|Нет| failed["Показать ошибку: недостаточно средств"]
 end`);
 });
+
+test("sanitizes special characters in node and branch labels", () => {
+  const source = `flowchart TD
+  payment["Оплатить 1 млн ₽ (СБП)"] -->|До 1 млн ₽ (СБП)| accepted["Платёж принят"]
+  accepted -->|Ошибка: банк/сервис; отказ| rejected["Операция [отклонена]"]`;
+
+  assert.equal(sanitizeUserFlowMermaid(source), `flowchart TD
+  payment["Оплатить 1 млн ₽ (СБП)"] -->|До 1 млн руб. «СБП»| accepted["Платёж принят"]
+  accepted -->|Ошибка — банк или сервис — отказ| rejected["Операция [отклонена]"]`);
+});

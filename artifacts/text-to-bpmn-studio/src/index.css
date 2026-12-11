@@ -74,6 +74,7 @@
 }
 
 * { box-sizing: border-box; }
+#dmermaid-error, [id^="dmermaid-"] svg[aria-roledescription="error"] { display: none !important; }
 html, body, #root { height: 100%; min-height: 100%; margin: 0; }
 body { font-family: var(--app-font-sans); color: hsl(var(--foreground)); background: hsl(var(--background)); }
 button, textarea, input { font: inherit; }

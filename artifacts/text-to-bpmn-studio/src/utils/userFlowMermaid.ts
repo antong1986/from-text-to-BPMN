@@ -100,13 +100,37 @@ function cleanNodeLabels(line: string): string {
 
 function removeStatementSemicolons(value: string): string {
   let inDoubleQuotes = false;
+  let inEdgeLabel = false;
   let result = '';
-  for (const character of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
     if (character === '"') inDoubleQuotes = !inDoubleQuotes;
-    if (character === ';' && !inDoubleQuotes) result += '\n';
+    if (!inDoubleQuotes && value.startsWith('-->|', index)) {
+      result += '-->|';
+      index += 3;
+      inEdgeLabel = true;
+      continue;
+    }
+    if (!inDoubleQuotes && inEdgeLabel && character === '|') inEdgeLabel = false;
+    if (character === ';' && !inDoubleQuotes) result += inEdgeLabel ? ' — ' : '\n';
     else result += character;
   }
   return result;
+}
+
+function sanitizeEdgeLabels(line: string): string {
+  return line.replace(/-->\s*\|([^|\r\n]*)\|/g, (_match, rawLabel: string) => {
+    const label = rawLabel
+      .replace(/"/g, "'")
+      .replace(/[()[\]{}]/g, (character) => (character === '(' || character === '[' || character === '{' ? '«' : '»'))
+      .replace(/₽/g, ' руб.')
+      .replace(/[:;]/g, ' —')
+      .replace(/\//g, ' или ')
+      .replace(/\|/g, '/')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return `-->|${label}|`;
+  });
 }
 
 export function sanitizeUserFlowMermaid(value: string): string {
@@ -136,5 +160,9 @@ export function sanitizeUserFlowMermaid(value: string): string {
     .replace(/-->[ \t]*\|[ \t]*([^|\r\n]*?)[ \t]*\|/g, (_match, label: string) => `-->|${label.trim()}|`)
     .replace(/-->\|([^|\r\n]*)\|[ \t]{2,}/g, '-->|$1| ');
 
-  return flowchart.split('\n').map((line) => line.trimEnd()).join('\n').trim();
+  return flowchart
+    .split('\n')
+    .map((line) => sanitizeEdgeLabels(line).trimEnd())
+    .join('\n')
+    .trim();
 }

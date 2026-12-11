@@ -156,6 +156,7 @@ export default function UserFlowDialog({
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
+          suppressErrorRendering: true,
           htmlLabels: false,
           flowchart: {
             htmlLabels: false,
@@ -177,13 +178,16 @@ export default function UserFlowDialog({
             fontFamily: 'Inter, Arial, sans-serif',
           },
         });
-        return mermaid.render(`user-flow-${chartId}`, safeMermaid);
-      })
-      .then(({ svg: rendered }) => {
-        if (!cancelled) setSvg(rendered);
+        try {
+          const { svg: rendered } = await mermaid.render(`user-flow-${chartId}`, safeMermaid);
+          if (!cancelled) setSvg(rendered);
+        } catch (error) {
+          console.error('Could not render the generated User Flow Mermaid diagram.', error);
+          if (!cancelled) setRenderError(true);
+        }
       })
       .catch((error: unknown) => {
-        console.error('Could not render the generated User Flow Mermaid diagram.', error);
+        console.error('Could not initialize the Mermaid renderer for User Flow.', error);
         if (!cancelled) setRenderError(true);
       });
 
