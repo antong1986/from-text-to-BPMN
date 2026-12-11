@@ -1,4 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const BPMN_NS = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
 const ARROW_MARKER_ID = 'bpmn-arrow-end';
 const ARROW_COLOR = '#22242a';
 
@@ -131,7 +132,7 @@ function addStandardArrowMarker(document: XMLDocument, defs: Element): Element {
 /**
  * Makes bpmn-js connection arrowheads self-contained in the downloaded SVG.
  */
-export function prepareBpmnSvgForDownload(svg: string): string {
+export function prepareBpmnSvgForDownload(svg: string, bpmnXml: string): string {
   const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const root = document.documentElement;
   if (
@@ -141,6 +142,17 @@ export function prepareBpmnSvgForDownload(svg: string): string {
   ) {
     throw new Error('SVG export is invalid.');
   }
+
+  const bpmnDocument = new DOMParser().parseFromString(bpmnXml, 'application/xml');
+  if (bpmnDocument.getElementsByTagName('parsererror').length > 0) {
+    throw new Error('BPMN source XML is invalid.');
+  }
+  const flowIds = new Set(
+    [...Array.from(bpmnDocument.getElementsByTagNameNS(BPMN_NS, 'sequenceFlow')),
+      ...Array.from(bpmnDocument.getElementsByTagNameNS(BPMN_NS, 'messageFlow'))]
+      .map((flow) => flow.getAttribute('id'))
+      .filter((id): id is string => Boolean(id)),
+  );
 
   root.setAttribute('xmlns', SVG_NS);
   let defs = descendants(root).find((element) => element.localName === 'defs');
@@ -159,6 +171,7 @@ export function prepareBpmnSvgForDownload(svg: string): string {
   for (const connection of descendants(root).filter(
     (element) => element.localName === 'g' && hasClass(element, 'djs-connection'),
   )) {
+    const isArrowFlow = flowIds.has(connection.getAttribute('data-element-id') ?? '');
     const lines = descendants(connection).filter(
       (element) =>
         (element.localName === 'path' || element.localName === 'polyline') &&
@@ -169,9 +182,11 @@ export function prepareBpmnSvgForDownload(svg: string): string {
       const endId = parseLocalMarkerId(getReferenceValue(line, 'marker-end'));
       if (endId && markerIds.has(endId)) {
         setReferenceValue(line, 'marker-end', `url(#${endId})`);
-      } else {
+      } else if (isArrowFlow) {
         needsFallback = true;
         setReferenceValue(line, 'marker-end', `url(#${ARROW_MARKER_ID})`);
+      } else {
+        setReferenceValue(line, 'marker-end', null);
       }
 
       const startValue = getReferenceValue(line, 'marker-start');

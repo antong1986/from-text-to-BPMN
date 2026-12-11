@@ -429,7 +429,7 @@ export default function BPMNViewer({
         ]);
         if(!svgResult.svg||!xmlResult.xml)throw new Error();
         const svgWithSource=embedBpmnXmlInSvg(svgResult.svg,xmlResult.xml);
-        const exportSvg=prepareBpmnSvgForDownload(svgWithSource);
+        const exportSvg=prepareBpmnSvgForDownload(svgWithSource,xmlResult.xml);
         downloadFile(exportSvg,'image/svg+xml;charset=UTF-8','diagram.svg');
       }
     }catch{setExportError(kind);}

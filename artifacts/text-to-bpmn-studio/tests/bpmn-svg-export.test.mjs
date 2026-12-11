@@ -7,6 +7,7 @@ globalThis.DOMParser = DOMParser;
 globalThis.XMLSerializer = XMLSerializer;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const BPMN_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
 
 test("SVG export preserves and inlines BPMN markers and repairs connection references", () => {
   const source = `<svg xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -15,20 +16,32 @@ test("SVG export preserves and inlines BPMN markers and repairs connection refer
         <path d="M 1 5 L 11 10 L 1 15 Z" fill="#888" stroke="#888" />
       </marker>
     </defs>
-    <g class="djs-connection" id="Flow_1">
+    <g class="djs-connection" data-element-id="Flow_1">
       <g class="djs-visual">
         <path d="M 0 0 L 100 0" style="fill:none;stroke:#777;marker-end: url(&quot;#flow-arrow&quot;);marker-start: url(https://example.invalid/#missing)" />
       </g>
       <path class="djs-hit" d="M 0 0 L 100 0" />
     </g>
-    <g class="djs-connection" id="Flow_2">
+    <g class="djs-connection" data-element-id="Flow_2">
       <g class="djs-visual">
         <polyline points="0,10 100,10" marker-end="url(#missing-arrow)" />
       </g>
     </g>
+    <g class="djs-connection" data-element-id="Association_1">
+      <g class="djs-visual"><path d="M 0 20 L 100 20" /></g>
+    </g>
   </svg>`;
+  const bpmnXml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}">
+    <bpmn:process id="Process_1">
+      <bpmn:sequenceFlow id="Flow_1" sourceRef="A" targetRef="B" />
+      <bpmn:association id="Association_1" sourceRef="A" targetRef="B" />
+    </bpmn:process>
+    <bpmn:collaboration id="Collaboration_1">
+      <bpmn:messageFlow id="Flow_2" sourceRef="A" targetRef="B" />
+    </bpmn:collaboration>
+  </bpmn:definitions>`;
 
-  const result = prepareBpmnSvgForDownload(source);
+  const result = prepareBpmnSvgForDownload(source, bpmnXml);
   const document = new DOMParser().parseFromString(result, "image/svg+xml");
   const root = document.documentElement;
   const markers = Array.from(document.getElementsByTagNameNS(SVG_NS, "marker"));
@@ -40,6 +53,7 @@ test("SVG export preserves and inlines BPMN markers and repairs connection refer
   const flowLine = connections[0].getElementsByTagNameNS(SVG_NS, "path")[0];
   const hitLine = connections[0].getElementsByTagNameNS(SVG_NS, "path")[1];
   const fallbackLine = connections[1].getElementsByTagNameNS(SVG_NS, "polyline")[0];
+  const associationLine = connections[2].getElementsByTagNameNS(SVG_NS, "path")[0];
 
   assert.equal(root.getAttribute("xmlns"), SVG_NS);
   assert.ok(root.getElementsByTagNameNS(SVG_NS, "defs").length > 0);
@@ -58,6 +72,7 @@ test("SVG export preserves and inlines BPMN markers and repairs connection refer
   assert.doesNotMatch(flowLine.getAttribute("style"), /marker-(?:end|start)/);
   assert.equal(hitLine.hasAttribute("marker-end"), false);
   assert.equal(fallbackLine.getAttribute("marker-end"), "url(#bpmn-arrow-end)");
+  assert.equal(associationLine.hasAttribute("marker-end"), false);
   assert.equal(fallback.getAttribute("viewBox"), "0 0 20 20");
   assert.equal(fallback.getAttribute("refX"), "11");
   assert.equal(fallback.getAttribute("refY"), "10");
@@ -70,8 +85,9 @@ test("SVG export preserves and inlines BPMN markers and repairs connection refer
 });
 
 test("SVG export creates defs and the standard arrowhead when the source has none", () => {
-  const source = `<svg xmlns="${SVG_NS}"><g class="djs-connection"><path d="M 0 0 L 10 0" /></g></svg>`;
-  const result = prepareBpmnSvgForDownload(source);
+  const source = `<svg xmlns="${SVG_NS}"><g class="djs-connection" data-element-id="Flow_Only"><path d="M 0 0 L 10 0" /></g></svg>`;
+  const bpmnXml = `<bpmn:definitions xmlns:bpmn="${BPMN_NS}"><bpmn:process id="P"><bpmn:sequenceFlow id="Flow_Only" sourceRef="A" targetRef="B" /></bpmn:process></bpmn:definitions>`;
+  const result = prepareBpmnSvgForDownload(source, bpmnXml);
   const document = new DOMParser().parseFromString(result, "image/svg+xml");
   const marker = document.getElementById("bpmn-arrow-end");
 
