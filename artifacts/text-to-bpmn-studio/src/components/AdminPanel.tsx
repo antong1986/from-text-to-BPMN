@@ -39,7 +39,7 @@ type AdminUser = {
 };
 type AuthResponse = {
   authenticated: boolean;
-  user?: { email: string; isWhitelisted: boolean };
+  user?: { email: string; isWhitelisted: boolean; isAdmin: boolean };
 };
 
 const copy = {
@@ -79,7 +79,8 @@ const copy = {
     dataSource: "Data source",
     productionReadOnly: "Production data is read-only here. User changes are disabled.",
     productionUnavailable: "Production data is not connected. Configure the shared admin sync secret in Replit and Render, then deploy the Render API.",
-    signInRequired: "Sign in with your whitelisted Google account to open the administration panel.",
+    signInRequired: "Sign in with the Google account configured as an administrator.",
+    accessDenied: "This Google account is not configured as an administrator.",
     loginWithGoogle: "Sign in with Google",
   },
   ru: {
@@ -118,7 +119,8 @@ const copy = {
     dataSource: "Источник данных",
     productionReadOnly: "Данные production доступны только для чтения. Изменение пользователей отключено.",
     productionUnavailable: "Production не подключён. Настройте общий секрет синхронизации в Replit и Render, затем разверните API на Render.",
-    signInRequired: "Войдите через Google под аккаунтом из вайтлиста, чтобы открыть административную панель.",
+    signInRequired: "Войдите через Google под аккаунтом, указанным в настройках администраторов.",
+    accessDenied: "Этот аккаунт Google не указан в настройках администраторов.",
     loginWithGoogle: "Войти через Google",
   },
 } satisfies Record<AdminLanguage, Record<string, string>>;
@@ -137,10 +139,6 @@ async function adminFetch<T>(url: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
-  if (response.status === 401 || response.status === 403) {
-    window.location.replace("/");
-    throw new Error("Administrator access required.");
-  }
 
   const body = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) throw new Error(body.error || "Request failed.");
@@ -162,6 +160,7 @@ export default function AdminPanel() {
   const [authorized, setAuthorized] = useState(false);
   const [checkingAccess, setCheckingAccess] = useState(true);
   const [requiresSignIn, setRequiresSignIn] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [adminEmail, setAdminEmail] = useState("");
   const [source, setSource] = useState<AdminSource>(() =>
     IS_PRODUCTION_ADMIN_API ? "production" : "development",
@@ -193,8 +192,8 @@ export default function AdminPanel() {
           if (!cancelled) setRequiresSignIn(true);
           return;
         }
-        if (!session.user?.isWhitelisted) {
-          window.location.replace("/");
+        if (!session.user?.isAdmin) {
+          if (!cancelled) setAccessDenied(true);
           return;
         }
         if (!cancelled) {
@@ -338,6 +337,25 @@ export default function AdminPanel() {
               {text.language}
             </button>
           </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (accessDenied) {
+    return (
+      <main className="min-h-screen bg-slate-50 px-6 py-16 text-slate-600">
+        <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-teal-700">{text.brandName}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{text.title}</h1>
+          <p className="mt-3 text-sm text-slate-500">{text.accessDenied}</p>
+          <button
+            type="button"
+            onClick={() => window.location.assign("/")}
+            className="mt-6 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-100"
+          >
+            {text.back}
+          </button>
         </div>
       </main>
     );

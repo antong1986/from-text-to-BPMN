@@ -31,3 +31,14 @@ test("uses the environment allowlist when no explicit value is provided", () => 
     else process.env.MY_DEVELOPER_EMAIL = previousValue;
   }
 });
+
+test("uses the configured project administrator as the fallback when unset", () => {
+  const previousValue = process.env.MY_DEVELOPER_EMAIL;
+  delete process.env.MY_DEVELOPER_EMAIL;
+  try {
+    assert.equal(isDeveloperEmail("ANGOlOV1986@gmail.com"), true);
+    assert.equal(isDeveloperEmail("someone-else@example.com"), false);
+  } finally {
+    if (previousValue !== undefined) process.env.MY_DEVELOPER_EMAIL = previousValue;
+  }
+});

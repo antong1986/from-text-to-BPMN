@@ -7,6 +7,7 @@ import {
 } from "../lib/auth";
 import type { AppUser } from "../types/app-user";
 import { authTestPage } from "../pages/auth-test-page";
+import { isDeveloperEmail } from "../lib/developer-email";
 
 const router: IRouter = Router();
 
@@ -100,6 +101,7 @@ router.get("/auth/me", (req, res) => {
         : {}),
       premiumUntil: user.premiumUntil,
       isWhitelisted: user.isWhitelisted,
+      isAdmin: isDeveloperEmail(user.email),
     },
   });
 });

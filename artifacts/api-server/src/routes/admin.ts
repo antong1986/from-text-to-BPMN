@@ -13,6 +13,7 @@ import {
   GrantAdminUserPremiumResponse,
 } from "@workspace/api-zod";
 import type { AppUser } from "../types/app-user";
+import { isDeveloperEmail } from "../lib/developer-email";
 
 const router: IRouter = Router();
 const DEFAULT_PRODUCTION_API_URL = "https://from-text-to-bpmn-api.onrender.com";
@@ -121,21 +122,11 @@ router.use(async (req, res, next): Promise<void> => {
     return;
   }
 
-  try {
-    const userId = (req.user as AppUser).id;
-    const access = await pool.query(
-      "SELECT is_whitelisted FROM users WHERE id = $1 LIMIT 1",
-      [userId],
-    );
-    if (access.rows[0]?.is_whitelisted !== true) {
-      res.status(403).json({ error: "Administrator access required." });
-      return;
-    }
-    next();
-  } catch (error) {
-    req.log.error({ error }, "Could not verify administrator access");
-    res.status(500).json({ error: "Administrator access could not be verified." });
+  if (!isDeveloperEmail((req.user as AppUser).email)) {
+    res.status(403).json({ error: "Administrator access required." });
+    return;
   }
+  next();
 });
 
 router.get("/production-snapshot", async (req, res): Promise<void> => {

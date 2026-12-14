@@ -6,6 +6,7 @@ import BPMNViewer, { type SelectedDiagramElement, type SelectionAnchor } from '.
 import SelectionPromptPopover from './components/SelectionPromptPopover';
 import SpecExportButton from './components/SpecExportButton';
 import AdminPanel from './components/AdminPanel';
+import { isAdminRoutePath } from './utils/adminRoute';
 import FaqDialog from './components/FaqDialog';
 import FeedbackDialog from './components/FeedbackDialog';
 import {
@@ -1093,6 +1094,6 @@ function StudioApp(){
 
 export default function App(){
   const isAdminRoute = typeof window !== 'undefined' &&
-    window.location.pathname.replace(/\/+$/, '').endsWith('/admin-panel');
+    isAdminRoutePath(window.location.pathname);
   return isAdminRoute ? <AdminPanel/> : <StudioApp/>;
 }
